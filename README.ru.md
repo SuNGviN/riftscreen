@@ -6,15 +6,7 @@ RiftScreen превращает планшет, телефон или ноутб
 На ПК появляется настоящий виртуальный монитор (работает **Win+P → «Расширить»**), а второе устройство показывает его в браузере
 по Wi‑Fi или кабелю. На второе устройство ничего ставить не нужно.
 
-```
- Основной ПК (Windows)                                   Второе устройство
-┌──────────────────────────────────┐   Wi-Fi / LAN   ┌─────────────────────────┐
-│ Virtual Display Driver           │                 │ браузер                 │
-│   └─ виртуальный монитор (Win+P) │  изображение →  │  http://IP-ПК:8765      │
-│ RiftScreen (Python)              │ ← касания, мышь │  (Chrome, Edge, Safari) │
-│   захват → сжатие → WebSocket    │   и клавиатура  │                         │
-└──────────────────────────────────┘                 └─────────────────────────┘
-```
+<p align="center"><img src="docs/architecture-ru.svg" alt="Как работает RiftScreen: основной ПК захватывает виртуальный монитор и передаёт изображение по Wi-Fi или LAN в браузер второго устройства, а оно возвращает касания, мышь и клавиатуру" width="100%"></p>
 
 **Возможности**
 
@@ -114,30 +106,7 @@ driver\vdd_config.bat                                        (показать �
 
 ## Сборка из исходников
 
-Нужен Python 3.9+ (лучше 3.12), а для установщика — [Inno Setup 6](https://jrsoftware.org/isdl.php).
-
-- `start_gui.bat` — запустить окно из исходников;
-- `build_exe.bat` — собрать `dist\RiftScreen\` (portable-папка), `dist\RiftScreen-<версия>-portable.zip` и, если стоит Inno Setup, `dist\RiftScreen-<версия>-setup.exe`;
-- `python tools/smoke_test.py` — быстрая сквозная проверка в демо-режиме (на любой ОС).
-
-Переводы лежат в `tools/i18n/<язык>.py`; после правки запустите `python tools/build_i18n.py` — он проверит, что во всех языках есть все ключи, и запишет `server/web/static/i18n.js`.
-
-| Путь | Что там |
-|---|---|
-| `server/app.py` | окно программы (локальный сервер управления + окно WebView2 / Edge) |
-| `server/riftscreen.py` | сервер трансляции |
-| `server/web/` | `ui.html` (окно на ПК), `index.html` (второе устройство), общая тема, шрифты, текстуры |
-| `driver/` | `vdd.ps1` (установка / удаление / статус драйвера), `vdd_config` (режимы, число мониторов) |
-| `installer/RiftScreen.iss` | скрипт Inno Setup |
-| `tools/build.ps1` | полная сборка релиза |
-| `.github/workflows/` | `check.yml` на каждый push, `release.yml` на теги версий |
-
-## Как выпустить релиз
-
-1. Поменяйте `VERSION` в `server/riftscreen.py` (например, `2.1.0`) и сделайте коммит.
-2. `git tag v2.1.0 && git push origin main v2.1.0`.
-3. GitHub Actions соберёт на Windows установщик, portable-архив и контрольные суммы и опубликует релиз.
-   «Actions → Release → Run workflow» делает пробную сборку без публикации.
+См. [CONTRIBUTING.md](CONTRIBUTING.md) (на английском).
 
 ## Как это устроено
 
