@@ -1,0 +1,6 @@
+aiohttp>=3.9
+numpy>=1.24
+Pillow>=10.0
+qrcode>=7.4
+av>=12.0
+cryptography>=41

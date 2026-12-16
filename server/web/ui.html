@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RiftScreen</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/theme.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #1e0b03; color: #f3e3bd; font-family: var(--fb); }
+  body { overflow: hidden; -webkit-user-select: none; user-select: none; }
+  .frame { position: fixed; inset: 0; display: flex; flex-direction: column; border: 6px solid transparent;
+    background: radial-gradient(ellipse at 50% 30%, rgba(0,0,0,0) 40%, rgba(20,6,0,.55)) padding-box, var(--leather) padding-box, var(--wood) border-box;
+    box-shadow: inset 0 0 0 2px #b8862e; }
+  body.native .frame { border-width: 0; box-shadow: none; }
+  .titlebar { position: relative; z-index: 30; flex: none; display: flex; align-items: center; gap: 10px; padding: 7px 10px 7px 14px;
+    background: var(--wood); border-bottom: 2px solid #d4a23e; }
+  .titlebar .name { font: 700 17px/1 'Cormorant SC', Georgia, serif; letter-spacing: .06em; color: #f0d27c; }
+  .content { flex: 1; overflow-y: auto; overflow-x: hidden; }
+  .inner { max-width: 1040px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 34px; box-sizing: border-box; }
+  .cols { display: flex; flex-wrap: wrap; gap: 36px 28px; align-items: flex-start; }
+  .col { flex: 1 1 400px; min-width: 0; display: flex; flex-direction: column; gap: 36px; }
+  .panel { padding: 30px 18px 18px; }
+  .lbl { display: block; font: 700 13px/1 var(--fs); letter-spacing: .08em; color: #f0d27c; }
+  .muted { font-size: 13.5px; line-height: 1.4; color: #ead6ad; }
+  .qrcard { flex: none; width: 146px; height: 146px; padding: 8px; border: 7px solid transparent; border-radius: 4px;
+    background: var(--parch) padding-box, var(--wood) border-box; box-shadow: 0 0 0 1px #d4a23e, 0 0 0 3px #1e0b03, 0 6px 12px rgba(0,0,0,.5);
+    display: grid; place-items: center; }
+  .qrcard img { width: 146px; height: 146px; image-rendering: pixelated; display: block; }
+  .qrcard .ph { font: 500 13px/1.35 var(--fb); color: #5a3110; text-align: center; padding: 6px; }
+  .devs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  .devs li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+  .devs .ip { font-weight: 700; font-size: 15px; }
+  .devs .sub { font-size: 13px; color: #dcc59c; }
+  .opt { display: flex; align-items: center; gap: 12px; cursor: pointer; font-size: 15px; line-height: 1.3; }
+  .log { height: 150px; overflow-y: auto; padding: 10px 18px; font-size: 14px; line-height: 1.55; color: #3a1d0c;
+    box-shadow: inset 0 0 22px rgba(110,60,20,.4); -webkit-user-select: text; user-select: text; }
+  .log b { color: #7a1408; margin-right: 6px; }
+  .log .warn { color: #7a1408; }
+  .log::-webkit-scrollbar { width: 10px; }
+  .log::-webkit-scrollbar-thumb { background: #b08a5a; border-radius: 5px; border: 2px solid #e8d3b0; }
+  .footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .version { margin-left: auto; font: 600 15px/1 'Cormorant SC', Georgia, serif; letter-spacing: .08em; color: #d9b866; }
+  .toast { bottom: 26px; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <div class="titlebar pywebview-drag-region">
+    <svg class="pywebview-drag-region" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke-width="1.6" stroke-linejoin="round"><rect x="1.5" y="3" width="13" height="9" rx="1.5" fill="#4c8dff" stroke="#f0d27c"/><rect x="9.5" y="9" width="13" height="9" rx="1.5" fill="#34c778" stroke="#f0d27c"/><path d="M14 21h4M16 18v3" stroke="#f0d27c"/></svg>
+    <span class="name pywebview-drag-region">RiftScreen</span>
+    <span class="pywebview-drag-region" style="flex: 1; align-self: stretch"></span>
+    <div id="lang"></div>
+    <button class="btn icon-btn" id="minBtn" data-t-aria="minimize" data-t-title="minimize" hidden><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 10h10" stroke="#3a1a08" stroke-width="2"/></svg></button>
+    <button class="btn red icon-btn" id="closeBtn" data-t-aria="close" data-t-title="close" hidden><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" stroke="#fbe2a0" stroke-width="2"/></svg></button>
+  </div>
+
+  <div class="content scroll">
+  <div class="inner">
+
+    <div class="banner" style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px 22px; padding: 18px 22px; border-radius: 8px">
+      <div style="flex: 1 1 260px; min-width: 0">
+        <h1 class="gold" style="margin: 0; font: 700 44px/1 'Cormorant SC', Georgia, serif; letter-spacing: .04em">RiftScreen</h1>
+        <p style="margin: 6px 0 0; font-size: 16px; color: #f6e2b8" data-t="sub"></p>
+      </div>
+      <div class="slot" style="display: flex; align-items: center; gap: 12px; padding: 10px 18px 10px 14px; min-width: 0">
+        <span class="gem off" id="gem"></span>
+        <div style="min-width: 0">
+          <div style="font: 700 20px/1.1 var(--fh)" id="st1"></div>
+          <div style="font-size: 13px; color: #e6d2a8" id="st2"></div>
+        </div>
+      </div>
+      <button class="btn" id="toggleBtn" style="font-size: 16px; padding: 0 26px; min-height: 48px"></button>
+    </div>
+
+    <div class="cols">
+      <div class="col">
+        <section class="panel">
+          <h2 class="ribbon" data-t="pConn"></h2>
+          <div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+            <div class="qrcard" id="qr"><div class="ph" data-t="qrStopped"></div></div>
+            <div style="flex: 1 1 190px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+              <label for="addr" class="lbl" data-t="addr"></label>
+              <div class="selwrap"><select id="addr" class="slot sel"></select></div>
+              <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                <button class="btn" id="copyBtn" data-t="copy"></button>
+                <button class="btn" id="openBtn" data-t="open"></button>
+              </div>
+              <p class="muted" style="margin: 2px 0 0" id="connHint"></p>
+            </div>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px">
+            <div class="slot" style="display: flex; align-items: baseline; gap: 12px; padding: 9px 16px">
+              <span style="font: 700 12px/1 'Alegreya SC', serif; letter-spacing: .12em; color: #e6d2a8">PIN</span>
+              <span class="gold" id="pin" style="font: 700 28px/1 'Cormorant SC', Georgia, serif; letter-spacing: .14em; -webkit-user-select: text; user-select: text"></span>
+            </div>
+            <button class="btn" id="pinBtn" data-t="newPin"></button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2 class="ribbon" data-t="pDev"></h2>
+          <ul class="devs" id="devs"></ul>
+        </section>
+      </div>
+
+      <div class="col">
+        <section class="panel">
+          <h2 class="ribbon" data-t="pVd"></h2>
+          <div style="display: flex; align-items: center; gap: 12px; font-size: 15px; line-height: 1.35">
+            <span class="gem" id="vdGem"></span><span id="vdText"></span>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px">
+            <button class="btn" id="vdOn" data-t="on"></button>
+            <button class="btn" id="vdOff" data-t="off"></button>
+            <button class="btn" id="drvBtn" data-t="driver"></button>
+          </div>
+          <label for="mon" class="lbl" style="margin-top: 16px" data-t="show"></label>
+          <div class="selwrap" style="margin-top: 8px"><select id="mon" class="slot sel"></select></div>
+        </section>
+
+        <section class="panel">
+          <h2 class="ribbon" data-t="pSet"></h2>
+          <div style="display: flex; flex-direction: column; gap: 12px">
+            <label class="opt"><input type="checkbox" class="ring" data-key="video"><span style="flex: 1" data-t="sSmooth"></span><span style="font-size: 13px; color: #dcc59c" id="encNote"></span></label>
+            <label class="opt"><input type="checkbox" class="ring" data-key="allow_input"><span data-t="sControl"></span></label>
+            <label class="opt"><input type="checkbox" class="ring" data-key="auto_display"><span data-t="sAuto"></span></label>
+            <label class="opt"><input type="checkbox" class="ring" data-key="autostart"><span data-t="sStart"></span></label>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 16px; font-size: 15px">
+            <label for="fps" data-t="fps"></label>
+            <div class="selwrap" style="width: 92px"><select id="fps" class="slot sel"><option>60</option><option>45</option><option>30</option></select></div>
+            <label for="port" data-t="port"></label>
+            <input id="port" class="slot" inputmode="numeric" maxlength="5" style="width: 84px">
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <section class="panel">
+      <h2 class="ribbon" data-t="pLog"></h2>
+      <div class="rod"></div>
+      <div class="parch log" id="log" role="log" aria-live="polite"></div>
+      <div class="rod"></div>
+    </section>
+
+    <div class="footer">
+      <button class="btn" id="fwBtn" data-t="firewall"></button>
+      <button class="btn" id="folderBtn" data-t="folder"></button>
+      <span class="version" id="version"></span>
+    </div>
+  </div>
+  </div>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+    <h2 class="ribbon" id="mTitle"></h2>
+    <p id="mText"></p>
+    <div class="row" id="mButtons"></div>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="/static/i18n.js"></script>
+<script src="/static/common.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const TOKEN = new URLSearchParams(location.search).get('t') || '';
+let S = null;                 // last state from the program
+let lang = 'en';
+let logLines = [];
+let lastLogId = 0;
+const seenDialogs = new Set();
+const T = (k, p) => rsT(lang, k, p);
+
+async function api(path, body) {
+  const opts = { headers: { 'X-RS-Token': TOKEN } };
+  if (body) { opts.method = 'POST'; opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+const act = (a, extra) => api('/api/do', Object.assign({ a }, extra || {})).then(poll).catch(e => console.warn(a, e));
+
+// ---------------------------------------------------------------- language
+const menu = RS.langMenu($('lang'), code => { setLang(code); act('lang', { code }); });
+function setLang(code) {
+  if (!RS_I18N.T[code]) code = 'en';
+  lang = code;
+  menu.set(code);
+  RS.applyStatic(document, code);
+  renderLog(true);
+  if (S) render(S, true);
+}
+
+// ---------------------------------------------------------------- dialogs and toast
+function modal(title, text, buttons) {
+  $('mTitle').textContent = title;
+  $('mText').textContent = text;
+  const row = $('mButtons');
+  row.textContent = '';
+  for (const b of buttons) {
+    const el = document.createElement('button');
+    el.className = 'btn' + (b.red ? ' red' : '');
+    el.textContent = b.label;
+    el.addEventListener('click', () => { $('modal').hidden = true; if (b.fn) b.fn(); });
+    row.appendChild(el);
+  }
+  $('modal').hidden = false;
+  const last = row.lastElementChild; if (last) last.focus();
+}
+let toastTimer = 0;
+function toast(text) {
+  const t = $('toast');
+  t.textContent = text; t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 2500);
+}
+
+// ---------------------------------------------------------------- rendering
+const kindName = m => T(m.virtual ? 'kindVirtual' : (m.primary ? 'kindMain' : 'kindDisplay'));
+const fullUrl = u => u + (S && S.settings.pin ? '?pin=' + S.settings.pin : '');
+
+function setOptions(sel, items, value) {
+  const sig = JSON.stringify(items);
+  if (sel.dataset.sig !== sig) {
+    sel.textContent = '';
+    for (const [v, text] of items) {
+      const o = document.createElement('option'); o.value = v; o.textContent = text; sel.appendChild(o);
+    }
+    sel.dataset.sig = sig;
+  }
+  if (value !== undefined && document.activeElement !== sel && [...sel.options].some(o => o.value === value)) sel.value = value;
+}
+
+let qrFor = null;
+function renderQr() {
+  const url = $('addr').value;
+  const want = S && S.phase === 'running' && url ? fullUrl(url) : '';
+  if (want === qrFor) return;
+  qrFor = want;
+  const box = $('qr');
+  if (!want) {
+    box.innerHTML = '<div class="ph"></div>';
+    box.firstChild.textContent = T('qrStopped');
+    return;
+  }
+  const img = new Image();
+  img.alt = T('qr');
+  img.src = '/api/qr?t=' + encodeURIComponent(TOKEN) + '&data=' + encodeURIComponent(want);
+  box.textContent = '';
+  box.appendChild(img);
+}
+
+function render(s, force) {
+  const st = s.settings;
+  const running = s.phase === 'running';
+  document.body.classList.toggle('native', !s.frameless);
+  $('minBtn').hidden = $('closeBtn').hidden = !s.frameless;
+
+  // status
+  $('gem').className = 'gem ' + (running ? '' : s.phase === 'stopped' ? 'off' : 'wait');
+  $('st1').textContent = T(s.phase === 'running' ? 'running' : s.phase === 'stopped' ? 'stopped' : s.phase);
+  const vd = s.vd || {};
+  const anyOn = (vd.devices || []).some(d => d.on);
+  $('st2').textContent = running ? T('devicesN', { n: s.sessions.length })
+    : vd.state === 'nodriver' ? T('sumNoDriver') : vd.state === 'ok' ? T(anyOn ? 'sumVdOn' : 'sumVdOff') : '';
+  const tb = $('toggleBtn');
+  const stopping = s.phase === 'stopping' || s.closing;
+  tb.textContent = T(s.phase === 'stopped' ? 'start' : 'stop');
+  tb.className = 'btn' + (s.phase === 'stopped' ? '' : ' red');
+  tb.disabled = stopping;
+
+  // connection
+  setOptions($('addr'), s.urls.map(u => [u.url, u.https ? u.url + ' — ' + T('smoothOpt') : u.url]));
+  $('addr').disabled = !s.urls.length;
+  $('copyBtn').disabled = $('openBtn').disabled = !s.urls.length;
+  $('pin').textContent = (st.pin || '').replace(/^(\d{3})(\d{3})$/, '$1 $2');
+  let hint = '';
+  if (running) {
+    hint = s.fallback ? T('hintFallback') : T('hintQr') + (s.urls.some(u => u.https) ? ' ' + T('hintHttps') : '');
+  }
+  $('connHint').textContent = hint;
+  if (force) qrFor = null;
+  renderQr();
+
+  // devices
+  const devSig = JSON.stringify([lang, s.sessions]);
+  if ($('devs').dataset.sig !== devSig || force) {
+    $('devs').dataset.sig = devSig;
+    const ul = $('devs');
+    ul.textContent = '';
+    if (!s.sessions.length) {
+      const li = document.createElement('li');
+      li.className = 'slot'; li.style.color = '#dcc59c';
+      li.textContent = T('noDevices');
+      ul.appendChild(li);
+    }
+    for (const d of s.sessions) {
+      const li = document.createElement('li');
+      li.className = 'slot';
+      const icon = d.kind === 'computer'
+        ? '<rect x="4" y="5" width="18" height="12" rx="1.5"/><path d="M2 20.5h22"/>'
+        : d.kind === 'phone' ? '<rect x="7.5" y="2" width="11" height="22" rx="2.5"/><path d="M11.5 20.5h3"/>'
+        : '<rect x="4" y="2" width="18" height="22" rx="2.5"/><path d="M11 20.5h4"/>';
+      li.innerHTML = '<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true" fill="none" stroke="#e9c870" stroke-width="1.6">' + icon + '</svg>' +
+        '<div style="flex: 1; min-width: 0"><div class="ip"></div><div class="sub"></div></div><span class="pill"></span>';
+      li.querySelector('.ip').textContent = d.ip;
+      li.querySelector('.sub').textContent = T('devLine', { kind: T('kind' + d.kind[0].toUpperCase() + d.kind.slice(1)), res: d.res });
+      const pill = li.querySelector('.pill');
+      pill.textContent = T(d.mode === 'video' ? 'chipVideo' : 'chipImages');
+      pill.classList.add(d.mode === 'video' ? 'red' : 'light');
+      ul.appendChild(li);
+    }
+  }
+
+  // virtual display
+  let vdText = '', gem = 'gem off';
+  if (vd.state === 'demo') { vdText = T('vdDemo'); gem = 'gem'; }
+  else if (vd.state === 'winonly') vdText = T('vdWinOnly');
+  else if (vd.state === 'err') vdText = T('vdReadErr', { detail: vd.detail || '' });
+  else if (vd.state === 'nodriver') vdText = T('vdNoDriver');
+  else if (vd.state === 'ok') {
+    vdText = vd.devices.map(d => d.on
+      ? T('vdOn', { name: d.name, res: d.w + '×' + d.h }) + (d.primary ? ' — ' + T('vdMainWarn') : '')
+      : T('vdOff', { name: d.name })).join('; ');
+    gem = anyOn ? 'gem' : 'gem off';
+  }
+  $('vdText').textContent = vdText;
+  $('vdGem').className = gem;
+  const devs = vd.devices || [];
+  $('vdOn').disabled = !(vd.state === 'ok' && devs.some(d => !d.on));
+  $('vdOff').disabled = !(vd.state === 'ok' && anyOn);
+  $('drvBtn').disabled = vd.state === 'demo' || vd.state === 'winonly';
+  setOptions($('mon'), [['auto', T('optAuto')]].concat(s.monitors.map(m => [m.device, `${m.name} — ${m.w}×${m.h} (${kindName(m)})`])), st.monitor);
+
+  // settings
+  document.querySelectorAll('input[data-key]').forEach(el => {
+    if (document.activeElement !== el) el.checked = !!st[el.dataset.key];
+  });
+  $('encNote').textContent = s.enc ? `${s.enc.codec} · ${s.enc.desc}` : (s.encTried && running ? T('encNone') : '');
+  if (document.activeElement !== $('fps')) $('fps').value = String(st.fps);
+  if (document.activeElement !== $('port')) $('port').value = String(st.port);
+  $('fwBtn').disabled = $('folderBtn').disabled = !s.canOpen;
+  $('version').textContent = T('version', { v: s.version.replace(/\.0$/, '') });
+
+  // messages from the program
+  for (const d of s.dialogs) {
+    if (seenDialogs.has(d.id)) continue;
+    seenDialogs.add(d.id);
+    modal(T('errTitle'), T(d.key, d.p), [{ label: T('ok'), red: true, fn: () => act('dialog_seen', { id: d.id }) }]);
+  }
+  if (s.closing && $('modal').hidden) modal('RiftScreen', T('closing'), []);
+}
+
+function renderLog(all) {
+  const box = $('log');
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  if (all) box.textContent = '';
+  const from = all ? 0 : logLines.length - pendingLog;
+  for (let i = Math.max(0, from); i < logLines.length; i++) {
+    const e = logLines[i];
+    const div = document.createElement('div');
+    if (e.lv === 'warn') div.className = 'warn';
+    const b = document.createElement('b'); b.textContent = e.t;
+    div.appendChild(b);
+    const known = e.k && (RS_I18N.T.en[e.k] !== undefined);
+    div.appendChild(document.createTextNode(known ? T(e.k, e.p) : e.text));
+    box.appendChild(div);
+  }
+  pendingLog = 0;
+  while (box.childElementCount > 300) box.firstElementChild.remove();
+  if (nearBottom || all) box.scrollTop = box.scrollHeight;
+}
+let pendingLog = 0;
+
+// ---------------------------------------------------------------- polling
+let polling = false;
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    const s = await api('/api/state?since=' + lastLogId);
+    if (s.log.length) {
+      logLines = logLines.concat(s.log).slice(-300);
+      lastLogId = s.log[s.log.length - 1].id;
+      pendingLog = s.log.length;
+    }
+    const first = !S;
+    S = s;
+    if (s.lang !== lang || first) setLang(s.lang); else { render(s); if (pendingLog) renderLog(false); }
+  } catch (e) {
+    console.warn('state', e);
+  } finally {
+    polling = false;
+  }
+}
+setInterval(poll, 400);
+poll();
+
+// ---------------------------------------------------------------- actions
+$('toggleBtn').addEventListener('click', () => act('toggle'));
+$('pinBtn').addEventListener('click', () => modal(T('newPin'), T('pinAsk'), [
+  { label: T('cancel') }, { label: T('change'), red: true, fn: () => act('new_pin') }]));
+$('addr').addEventListener('change', () => renderQr());
+$('copyBtn').addEventListener('click', async () => {
+  const url = fullUrl($('addr').value);
+  try {
+    await navigator.clipboard.writeText(url);
+    act('copied', { url });
+  } catch (e) {
+    act('copy', { url });
+  }
+  toast(T('copied'));
+});
+$('openBtn').addEventListener('click', () => act('open', { url: fullUrl($('addr').value) }));
+$('vdOn').addEventListener('click', () => act('vd_on'));
+$('vdOff').addEventListener('click', () => act('vd_off'));
+$('drvBtn').addEventListener('click', () => act('driver'));
+$('fwBtn').addEventListener('click', () => act('firewall'));
+$('folderBtn').addEventListener('click', () => act('folder'));
+$('mon').addEventListener('change', e => act('set', { key: 'monitor', value: e.target.value }));
+$('fps').addEventListener('change', e => act('set', { key: 'fps', value: e.target.value }));
+function setPort() {
+  const v = $('port').value.trim();
+  if (S && v !== String(S.settings.port)) act('set', { key: 'port', value: v });
+}
+$('port').addEventListener('change', setPort);
+$('port').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('port').blur(); } });
+document.querySelectorAll('input[data-key]').forEach(el =>
+  el.addEventListener('change', () => act('set', { key: el.dataset.key, value: el.checked })));
+$('minBtn').addEventListener('click', () => act('minimize'));
+$('closeBtn').addEventListener('click', () => act('close'));
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('modal').hidden && $('mButtons').childElementCount) $('modal').hidden = true;
+});
+document.addEventListener('contextmenu', e => { if (!e.target.closest('.log, #pin')) e.preventDefault(); });
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# build output
+build/
+dist/
+*.spec
+driver/files/
+installer/lang/
+
+# local data (settings, PIN, HTTPS certificate)
+data/

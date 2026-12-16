@@ -1,0 +1,888 @@
+"""RiftScreen — the program window.
+
+    RiftScreen.exe            (portable build)
+    pythonw app.py            (from source)
+    python app.py --demo      (test pattern, works on any OS)
+    python app.py --browser   (open the window in Edge/Chrome app mode instead of WebView2)
+
+The window is an HTML page (web/ui.html) served on 127.0.0.1 only and shown in a
+WebView2 window (pywebview). Without pywebview it opens in Edge's app mode.
+Settings, PIN and the HTTPS certificate live in the data folder next to the program.
+"""
+import collections
+import json
+import logging
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from pathlib import Path
+
+import win32
+
+FROZEN = getattr(sys, 'frozen', False)
+APP_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
+DEMO = '--demo' in sys.argv
+FORCE_BROWSER = '--browser' in sys.argv
+NO_WINDOW = '--no-window' in sys.argv       # tests: only the control server
+log = logging.getLogger('riftscreen.app')
+
+DEFAULTS = {
+    'port': 8765, 'https_port': 8766, 'pin': '', 'video': True, 'allow_input': True,
+    'auto_display': True, 'fps': 60, 'autostart': True, 'monitor': 'auto', 'encoder': 'auto',
+    'lang': 'en',
+}
+LANGS = ('en', 'ru', 'zh', 'de', 'fr', 'it', 'ja', 'hi', 'es')
+
+
+def short_name(device):
+    """\\\\.\\DISPLAY5 -> DISPLAY5"""
+    return device.replace('\\\\.\\', '')
+
+
+def portable_data_dir():
+    if (APP_DIR / 'unins000.exe').exists():     # installed with the installer: per-user settings
+        base = Path(os.environ.get('APPDATA') or Path.home()) / 'RiftScreen'
+        base.mkdir(parents=True, exist_ok=True)
+        return base
+    folder = APP_DIR / 'data'
+    try:
+        folder.mkdir(exist_ok=True)
+        probe = folder / '.write-test'
+        probe.write_text('ok')
+        probe.unlink()
+        return folder
+    except OSError:                     # e.g. unpacked into Program Files
+        base = Path(os.environ.get('APPDATA') or Path.home()) / 'RiftScreen'
+        base.mkdir(parents=True, exist_ok=True)
+        return base
+
+
+class Settings(dict):
+    def __init__(self, path):
+        super().__init__(DEFAULTS)
+        self.path = path
+        self.fresh = not path.exists()          # first run for this user
+        try:
+            self.update({k: v for k, v in json.loads(path.read_text('utf-8')).items() if k in DEFAULTS})
+        except (OSError, ValueError):
+            pass
+        if self.get('lang') not in LANGS:
+            self['lang'] = 'en'
+        self['pin'] = str(self.get('pin') or '').strip()
+        if not self['pin']:
+            self['pin'] = f'{secrets.randbelow(10 ** 6):06d}'   # stays the same between runs
+            self.save()
+
+    def save(self):
+        try:
+            self.path.write_text(json.dumps(dict(self), ensure_ascii=False, indent=2), 'utf-8')
+        except OSError as exc:
+            log.warning('could not save settings: %s', exc)
+
+
+# --------------------------------------------------------------------------
+class LogBook(logging.Handler):
+    """Keeps the last lines for the window. Lines logged with event() carry a key
+    and params, so the window can show them in its language."""
+
+    def __init__(self, size=400):
+        super().__init__(logging.INFO)
+        self.lines = collections.deque(maxlen=size)
+        self.next_id = 1
+        self.mutex = threading.Lock()   # not "lock": logging.Handler uses that name
+
+    def add(self, key, text, params=None, level='info'):
+        with self.mutex:
+            self.lines.append({'id': self.next_id, 't': time.strftime('%H:%M'), 'k': key,
+                               'p': params or {}, 'text': text, 'lv': level})
+            self.next_id += 1
+
+    def emit(self, record):
+        try:
+            if record.name.startswith('aiohttp') and record.levelno < logging.WARNING:
+                return
+            level = 'warn' if record.levelno >= logging.WARNING else 'info'
+            key = 'ev_' + record.ev if hasattr(record, 'ev') else None
+            text = record.getMessage()
+            if record.exc_info and record.exc_info[1] is not None:
+                text += f' ({record.exc_info[1]})'
+            self.add(key, text, getattr(record, 'p', None), level)
+        except Exception:
+            pass
+
+    def since(self, last_id):
+        with self.mutex:
+            return [line for line in self.lines if line['id'] > last_id]
+
+
+# --------------------------------------------------------------------------
+class ServerRunner(threading.Thread):
+    """Runs the RiftScreen server (its own asyncio loop) in a background thread."""
+
+    def __init__(self, app, monitor_keys):
+        super().__init__(name='server', daemon=True)
+        import riftscreen as rs
+        self.rs = rs
+        self.app = app
+        s = app.settings
+        monitor = s['monitor'] if s['monitor'] in monitor_keys else 'auto'
+        argv = ['--port', str(s['port']), '--https-port', str(s['https_port']),
+                '--fps', str(s['fps']), '--monitor', monitor, '--encoder', s['encoder'],
+                '--video', 'auto' if s['video'] else 'off', '--no-qr', '--lang', s['lang']]
+        if not s['allow_input']:
+            argv.append('--view-only')
+        if not s['auto_display']:
+            argv.append('--keep-display')
+        if DEMO:
+            argv.append('--demo')
+        self.args = rs.parse_args(argv)
+        self.pin = s['pin']
+        self.provider = None
+        self.server = None
+        self.prepared = None
+        self.detach = True
+        self._stop_early = False
+
+    def run(self):
+        rs = self.rs
+        try:
+            self.provider = rs.create_provider(self.args)
+            self.prepared = rs.prepare(self.args, self.provider, pin=self.pin)
+            self.server = self.prepared.server
+            self.server.on_lang = self.app.lang_from_client
+            for key, text, params in self.prepared.notes:
+                self.app.book.add('ev_' + key, text, params)
+            if self._stop_early:
+                self.server.request_stop()
+            self.app.on_started(self)
+            rs.run_blocking(self.server, self.prepared.ssl_ctx, console=False)
+        except OSError as exc:
+            self.app.on_error('errPort', {'port': self.args.port, 'detail': str(exc)},
+                              f'Port {self.args.port} is busy or unavailable ({exc})')
+        except SystemExit as exc:
+            self.app.on_error('ev_error', {'detail': str(exc)}, str(exc))
+        except Exception as exc:
+            log.exception('server failed')
+            self.app.on_error('ev_error', {'detail': str(exc)}, str(exc))
+        finally:
+            if self.server is not None:
+                try:
+                    for key, text, params in rs.finalize(self.args, self.provider, self.server,
+                                                         detach=self.detach):
+                        self.app.book.add('ev_' + key, text, params)
+                except Exception:
+                    log.exception('finalize failed')
+            self.app.on_stopped(self)
+
+    def stop(self, detach=True):
+        self.detach = detach
+        if self.server is not None:
+            self.server.request_stop()
+        else:
+            self._stop_early = True
+
+    def call(self, fn):
+        """Run fn() on the server's event loop thread."""
+        srv = self.server
+        loop = getattr(srv, 'loop', None) if srv else None
+        if loop is not None:
+            try:
+                loop.call_soon_threadsafe(fn)
+            except RuntimeError:
+                pass
+
+
+# --------------------------------------------------------------------------
+def device_kind(ua, touch):
+    ua = ua or ''
+    if 'iPad' in ua or ('Android' in ua and 'Mobile' not in ua) or ('Macintosh' in ua and touch):
+        return 'tablet'
+    if 'iPhone' in ua or 'Mobile' in ua:
+        return 'phone'
+    return 'computer'
+
+
+class App:
+    def __init__(self, data_dir):
+        import certs
+        from riftscreen import VERSION
+        self.version = VERSION
+        certs.DATA_DIR = data_dir
+        self.data_dir = data_dir
+        self.settings = Settings(data_dir / 'settings.json')
+        self.book = LogBook()
+        self.lock = threading.RLock()
+        self.runner = None
+        self.phase = 'stopped'           # stopped / starting / running / stopping
+        self.prepared = None
+        self.restart = False
+        self.closing = False
+        self.closed = threading.Event()  # set when it is safe to close the window
+        self.dialogs = []                # one-shot messages for the window: {id, key, p}
+        self.dialog_id = 0
+        self.window = None               # pywebview window, if any
+        self.frameless = False
+        self.last_poll = 0.0
+        self.mon_api = None
+        if win32.IS_WINDOWS and not DEMO:
+            import monitors
+            self.mon_api = monitors
+        self.vd = self._read_vd()
+        threading.Thread(target=self._vd_loop, name='vd', daemon=True).start()
+
+    # ---- helpers ------------------------------------------------------------
+    def tr_name(self, code):
+        names = {'en': 'English', 'ru': 'Русский', 'zh': '中文', 'de': 'Deutsch', 'fr': 'Français',
+                 'it': 'Italiano', 'ja': '日本語', 'hi': 'हिन्दी', 'es': 'Español'}
+        return names.get(code, code)
+
+    def live_runner(self):
+        r = self.runner
+        return r if r is not None and r.is_alive() else None
+
+    def live_server(self):
+        r = self.live_runner()
+        return r.server if r is not None and r.server is not None and r.server.running else None
+
+    def dialog(self, key, params=None):
+        with self.lock:
+            self.dialog_id += 1
+            self.dialogs.append({'id': self.dialog_id, 'key': key, 'p': params or {}})
+            self.dialogs = self.dialogs[-5:]
+
+    def current_monitors(self):
+        r = self.live_runner()
+        try:
+            if r is not None and r.provider is not None:
+                return r.provider.list_monitors()
+            if self.mon_api is not None:
+                return self.mon_api.list_monitors()
+        except Exception:
+            log.exception('monitor list failed')
+        if DEMO:
+            return [type('M', (), {'device': 'DEMO', 'width': 1280, 'height': 720,
+                                   'primary': True, 'virtual': True})()]
+        return []
+
+    def _read_vd(self):
+        if DEMO:
+            return {'state': 'demo', 'devices': []}
+        if self.mon_api is None:
+            return {'state': 'winonly', 'devices': []}
+        try:
+            devices = self.mon_api.virtual_display_devices()
+            mons = {m.device: m for m in self.mon_api.list_monitors()}
+        except Exception as exc:
+            return {'state': 'err', 'detail': str(exc), 'devices': []}
+        if not devices:
+            return {'state': 'nodriver', 'devices': []}
+        out = []
+        for device, attached, _primary in devices:
+            m = mons.get(device)
+            out.append({'name': short_name(device), 'on': bool(attached and m),
+                        'w': m.width if m else 0, 'h': m.height if m else 0,
+                        'primary': bool(m and m.primary)})
+        return {'state': 'ok', 'devices': out}
+
+    def _vd_loop(self):
+        while not self.closed.is_set():
+            time.sleep(2.0)
+            before = self.vd.get('state')
+            self.vd = self._read_vd()
+            if before == 'nodriver' and self.vd.get('state') == 'ok':
+                self.book.add('ev_driver_ok', 'The virtual display driver is installed')
+                if self.settings['auto_display'] and not any(d['on'] for d in self.vd['devices']):
+                    self._in_thread(self._vd_on)    # like Win+P -> Extend
+
+    # ---- server life ----------------------------------------------------------
+    def start_server(self):
+        with self.lock:
+            if self.live_runner() is not None or self.closing:
+                return
+            keys = {m.device for m in self.current_monitors()}
+            self.runner = ServerRunner(self, keys)
+            self.phase = 'starting'
+            self.runner.start()
+
+    def stop_server(self, detach=True):
+        with self.lock:
+            r = self.live_runner()
+            if r is None:
+                return False
+            self.phase = 'stopping'
+            r.stop(detach=detach)
+            return True
+
+    def restart_server(self):
+        if self.live_runner() is not None:
+            self.restart = True
+            self.stop_server(detach=False)      # keep the virtual display on while restarting
+        else:
+            self.start_server()
+
+    def on_started(self, runner):
+        p = runner.prepared
+        with self.lock:
+            self.prepared = p
+            self.phase = 'running'
+        url = (p.urls[0] if p.urls else '').rstrip('/')
+        if p.server.video_codec:
+            enc = f'{p.server.video_codec} ({p.server.video_desc})'
+            self.book.add('ev_server_started', f'Server started — {url}, encoder {enc}',
+                          {'url': url, 'enc': enc})
+        elif self.settings['video']:
+            self.book.add('ev_server_started_noenc', f'Server started — {url}, smooth video is unavailable',
+                          {'url': url})
+        else:
+            self.book.add('ev_server_started_plain', f'Server started — {url}', {'url': url})
+        if p.fallback:
+            self.book.add('ev_fallback', 'No virtual display found — showing the main screen for now.')
+
+    def on_error(self, key, params, text):
+        self.book.add(key, text, params, 'warn')
+        self.dialog(key, params)
+
+    def on_stopped(self, runner):
+        with self.lock:
+            if runner is not self.runner:
+                return
+            self.phase = 'stopped'
+            self.prepared = None
+            again = self.restart and not self.closing
+            self.restart = False
+        self.book.add('ev_server_stopped', 'Server stopped')
+        if self.closing:
+            self.finish_close()
+        elif again:
+            threading.Timer(0.3, self.start_server).start()
+
+    # ---- closing ----------------------------------------------------------------
+    def request_close(self):
+        """Stop the server (turning the virtual display off) and then close the window."""
+        with self.lock:
+            if self.closing:
+                return
+            self.closing = True
+        if not self.stop_server(detach=self.settings['auto_display']):
+            self.finish_close()
+        else:
+            threading.Timer(12.0, self.finish_close).start()    # safety net
+
+    def finish_close(self):
+        if self.closed.is_set():
+            return
+        self.closed.set()
+        w = self.window
+        if w is not None:
+            try:
+                w.destroy()
+            except Exception:
+                pass
+
+    # ---- language -----------------------------------------------------------------
+    def set_lang(self, code):
+        if code not in LANGS or code == self.settings['lang']:
+            return
+        self.settings['lang'] = code
+        self.settings.save()
+        self.book.add('ev_lang', f'Language: {self.tr_name(code)}', {'name': self.tr_name(code)})
+        r = self.live_runner()
+        srv = self.live_server()
+        if r is not None and srv is not None:
+            r.call(lambda: srv.set_lang(code))
+
+    def lang_from_client(self, code):
+        """Called on the server loop when a second device switches the language."""
+        if code in LANGS and code != self.settings['lang']:
+            self.settings['lang'] = code
+            self.settings.save()
+            self.book.add('ev_lang', f'Language: {self.tr_name(code)}', {'name': self.tr_name(code)})
+
+    # ---- state for the window ---------------------------------------------------------
+    def state(self, since=0):
+        self.last_poll = time.monotonic()
+        s = self.settings
+        p = self.prepared
+        srv = self.live_server()
+        sessions = []
+        if srv is not None:
+            for x in list(srv.sessions):
+                res = '×'.join(map(str, x.client_res)) if x.client_res else '?'
+                sessions.append({'ip': x.peer, 'res': res, 'mode': x.mode,
+                                 'kind': device_kind(getattr(x, 'ua', ''), getattr(x, 'touch', False))})
+        urls = []
+        enc = None
+        if p is not None and self.phase == 'running':
+            urls = [{'url': u, 'https': False} for u in p.urls] + [{'url': u, 'https': True} for u in p.https_urls]
+            if p.server.video_codec:
+                enc = {'codec': p.server.video_codec, 'desc': p.server.video_desc}
+        mons = [{'device': m.device, 'name': short_name(m.device), 'w': m.width, 'h': m.height,
+                 'primary': bool(m.primary), 'virtual': bool(m.virtual)} for m in self.current_monitors()]
+        with self.lock:
+            dialogs = list(self.dialogs)
+        return {
+            'version': self.version, 'demo': DEMO, 'frameless': self.frameless,
+            'lang': s['lang'], 'phase': self.phase, 'closing': self.closing,
+            'settings': {k: s[k] for k in ('video', 'allow_input', 'auto_display', 'autostart',
+                                           'fps', 'port', 'monitor', 'pin')},
+            'urls': urls, 'fallback': bool(p and p.fallback and self.phase == 'running'),
+            'enc': enc, 'encTried': bool(p is not None and s['video']),
+            'sessions': sessions, 'vd': self.vd, 'monitors': mons,
+            'log': self.book.since(since), 'dialogs': dialogs,
+            'canOpen': hasattr(os, 'startfile'),
+        }
+
+    # ---- actions from the window ----------------------------------------------------------
+    def do(self, a, data):
+        s = self.settings
+        if a == 'toggle':
+            if self.live_runner() is None:
+                self.start_server()
+            else:
+                self.stop_server(detach=s['auto_display'])
+        elif a == 'new_pin':
+            s['pin'] = f'{secrets.randbelow(10 ** 6):06d}'
+            s.save()
+            srv = self.live_server()
+            if srv is not None:
+                srv.pin = s['pin']
+            self.book.add('ev_pin_changed', 'PIN changed')
+        elif a == 'copied':
+            self.book.add('ev_url_copied', f'Address copied: {data.get("url", "")}', {'url': data.get('url', '')})
+        elif a == 'copy':                 # clipboard fallback when the page may not write it
+            url = str(data.get('url', ''))[:300]
+            copy_to_clipboard(url)
+            self.book.add('ev_url_copied', f'Address copied: {url}', {'url': url})
+        elif a == 'open':
+            url = str(data.get('url', ''))
+            if url.startswith(('http://', 'https://')):
+                webbrowser.open(url)
+        elif a == 'vd_on':
+            self._in_thread(self._vd_on)
+        elif a == 'vd_off':
+            self._in_thread(self._vd_off)
+        elif a == 'driver':
+            self.install_driver()
+        elif a == 'firewall':
+            path = APP_DIR / 'firewall.bat'
+            if path.exists() and hasattr(os, 'startfile'):
+                os.startfile(str(path))
+        elif a == 'folder':
+            if hasattr(os, 'startfile'):
+                os.startfile(str(APP_DIR))
+        elif a == 'set':
+            self._set(str(data.get('key')), data.get('value'))
+        elif a == 'lang':
+            self.set_lang(str(data.get('code')))
+        elif a == 'dialog_seen':
+            with self.lock:
+                self.dialogs = [d for d in self.dialogs if d['id'] != data.get('id')]
+        elif a == 'minimize':
+            if self.window is not None:
+                self.window.minimize()
+        elif a == 'close':
+            self.request_close()
+        else:
+            raise ValueError(a)
+
+    def install_driver(self):
+        """driver\\vdd.ps1 install: asks for admin rights and installs the bundled driver."""
+        script = APP_DIR / 'driver' / 'vdd.ps1'
+        if not win32.IS_WINDOWS or not script.exists():
+            webbrowser.open('https://github.com/VirtualDrivers/Virtual-Display-Driver/releases')
+            return
+        self.book.add('ev_driver_start', 'Installing the virtual display driver… (Windows will ask for administrator rights)')
+        subprocess.Popen(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(script), 'install'],
+                         creationflags=getattr(subprocess, 'CREATE_NEW_CONSOLE', 0))
+
+    def _in_thread(self, fn):
+        def work():
+            try:
+                fn()
+            except Exception as exc:
+                log.warning('error: %s', exc)
+            self.vd = self._read_vd()
+        threading.Thread(target=work, daemon=True).start()
+
+    def _vd_on(self):
+        if self.mon_api is None:
+            return
+        ok, msg = self.mon_api.extend_desktop()
+        if ok:
+            self.book.add('ev_vd_on_ok', 'Virtual display is on (Win+P → Extend)')
+        else:
+            self.book.add('ev_vd_on_fail', f'Could not turn the virtual display on: {msg}', {'detail': msg}, 'warn')
+
+    def _vd_off(self):
+        if self.mon_api is None:
+            return
+        done = False
+        for device, attached, _ in self.mon_api.virtual_display_devices():
+            if attached:
+                done = True
+                ok, msg = self.mon_api.detach_virtual(device)
+                name = short_name(device)
+                if ok:
+                    self.book.add('ev_vd_off_ok', f'Virtual display {name} is off', {'name': name})
+                else:
+                    self.book.add('ev_vd_off_fail', f'Virtual display {name} was not turned off ({msg})',
+                                  {'name': name, 'detail': msg}, 'warn')
+        if not done:
+            self.book.add('ev_vd_already_off', 'The virtual display is already off')
+
+    def _set(self, key, value):
+        s = self.settings
+        r = self.live_runner()
+        srv = self.live_server()
+        if key in ('video', 'allow_input', 'auto_display', 'autostart'):
+            value = bool(value)
+            if s[key] == value:
+                return
+            s[key] = value
+            s.save()
+            if key == 'video':
+                if srv is None:
+                    return
+                if value and not srv.video_codec:
+                    self.book.add('ev_restart_video', 'Smooth video turned on — restarting the server')
+                    self.restart_server()
+                    return
+
+                def apply():
+                    srv.args.video = 'auto' if value else 'off'
+                    for session in list(srv.sessions):
+                        session.wake.set()
+                r.call(apply)
+                self.book.add('ev_video_on' if value else 'ev_video_off',
+                              'Smooth video ' + ('on' if value else 'off'))
+            elif key == 'allow_input':
+                self.book.add('ev_input_on' if value else 'ev_input_off',
+                              'Control from the second device ' + ('allowed' if value else 'off'))
+                if srv is not None:
+                    srv.allow_input = value
+
+                    def release():
+                        if not value:
+                            for session in list(srv.sessions):
+                                session.release_input()
+                    r.call(release)
+            elif key == 'auto_display':
+                if r is not None:
+                    r.args.keep_display = not value
+        elif key in ('fps', 'port'):
+            try:
+                value = int(value)
+            except (TypeError, ValueError):
+                value = -1
+            if key == 'port' and not 1 <= value <= 65534:
+                self.dialog('portBad')
+                return
+            if key == 'fps' and value not in (30, 45, 60):
+                return
+            if s[key] == value:
+                return
+            s[key] = value
+            if key == 'port':
+                s['https_port'] = value + 1
+            s.save()
+            if self.live_runner() is not None:
+                self.book.add('ev_restart', 'Settings changed — restarting the server')
+                self.restart_server()
+        elif key == 'monitor':
+            value = str(value or 'auto')
+            if value != 'auto' and value not in {m.device for m in self.current_monitors()}:
+                value = 'auto'
+            s['monitor'] = value
+            s.save()
+            name = short_name(value) if value != 'auto' else 'auto'
+            self.book.add('ev_show', f'Showing: {name}', {'name': name})
+            if srv is not None:
+                def apply():
+                    srv.default_key = value
+                    for session in list(srv.sessions):
+                        session.key = value
+                        session.wake.set()
+                r.call(apply)
+        else:
+            raise ValueError(key)
+
+
+def copy_to_clipboard(text):
+    if win32.IS_WINDOWS:
+        try:
+            subprocess.run(['clip'], input=text.encode('utf-16-le'), check=False,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except OSError:
+            pass
+
+
+# --------------------------------------------------------------------------
+# Control server: the page and its API, on 127.0.0.1 only, with a random token.
+# --------------------------------------------------------------------------
+def qr_svg(data):
+    import qrcode
+    qr = qrcode.QRCode(border=1, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    qr.add_data(data)
+    qr.make(fit=True)
+    m = qr.get_matrix()
+    n = len(m)
+    parts = []
+    for y, row in enumerate(m):
+        x = 0
+        while x < n:
+            if row[x]:
+                start = x
+                while x < n and row[x]:
+                    x += 1
+                parts.append(f'M{start} {y}h{x - start}v1h-{x - start}z')
+            else:
+                x += 1
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}" shape-rendering="crispEdges">'
+            f'<path fill="#2a1408" d="{"".join(parts)}"/></svg>')
+
+
+class ControlServer(threading.Thread):
+    def __init__(self, app):
+        super().__init__(name='control', daemon=True)
+        self.app = app
+        self.token = secrets.token_urlsafe(18)
+        self.port = None
+        self.ready = threading.Event()
+        self.error = None
+
+    def run(self):
+        import asyncio
+
+        from aiohttp import web
+        import riftscreen
+        web_dir = riftscreen.WEB_DIR
+        app, token = self.app, self.token
+
+        def check(request):
+            if request.headers.get('X-RS-Token') != token and request.query.get('t') != token:
+                raise web.HTTPForbidden()
+
+        async def page(request):
+            return web.FileResponse(web_dir / 'ui.html', headers={'Cache-Control': 'no-store'})
+
+        async def static(request):
+            name = request.match_info['name']
+            path = (web_dir / 'static' / name).resolve()
+            if (web_dir / 'static').resolve() != path.parent or not path.is_file():
+                raise web.HTTPNotFound()
+            return web.FileResponse(path, headers={'Cache-Control': 'no-cache'})
+
+        async def state(request):
+            check(request)
+            try:
+                since = int(request.query.get('since', '0'))
+            except ValueError:
+                since = 0
+            data = await asyncio.get_running_loop().run_in_executor(None, app.state, since)
+            return web.json_response(data, dumps=lambda o: json.dumps(o, ensure_ascii=False),
+                                     headers={'Cache-Control': 'no-store'})
+
+        async def qr(request):
+            check(request)
+            return web.Response(text=qr_svg(request.query.get('data', '')[:400]),
+                                content_type='image/svg+xml', headers={'Cache-Control': 'no-store'})
+
+        async def do(request):
+            check(request)
+            try:
+                data = await request.json()
+                await asyncio.get_running_loop().run_in_executor(None, app.do, str(data.get('a')), data)
+            except Exception as exc:
+                log.warning('action failed: %s', exc)
+                return web.json_response({'ok': False, 'error': str(exc)}, status=400)
+            return web.json_response({'ok': True})
+
+        async def main():
+            wa = web.Application()
+            wa.router.add_get('/', page)
+            wa.router.add_get('/static/{name:[A-Za-z0-9_.-]+}', static)
+            wa.router.add_get('/api/state', state)
+            wa.router.add_get('/api/qr', qr)
+            wa.router.add_post('/api/do', do)
+            runner = web.AppRunner(wa, access_log=None)
+            await runner.setup()
+            port = int(os.environ.get('RIFTSCREEN_UI_PORT', '0'))
+            site = web.TCPSite(runner, '127.0.0.1', port)
+            await site.start()
+            self.port = site._server.sockets[0].getsockname()[1]
+            self.ready.set()
+            while not app.closed.is_set():
+                await asyncio.sleep(0.25)
+            await asyncio.sleep(0.5)
+            await runner.cleanup()
+
+        try:
+            asyncio.run(main())
+        except Exception as exc:
+            self.error = exc
+            log.exception('control server failed')
+            self.ready.set()
+
+    @property
+    def url(self):
+        return f'http://127.0.0.1:{self.port}/?t={self.token}'
+
+
+# --------------------------------------------------------------------------
+# The window
+# --------------------------------------------------------------------------
+def window_size():
+    w, h = 1060, 980
+    try:
+        import webview
+        screen = webview.screens[0]
+        w = min(w, int(screen.width) - 40)
+        h = min(h, int(screen.height) - 80)
+    except Exception:
+        pass
+    return max(720, w), max(600, h)
+
+
+def run_webview(app, url):
+    import webview
+    # only the bare title bar drags the window; its buttons stay clickable
+    webview.settings['DRAG_REGION_DIRECT_TARGET_ONLY'] = True
+    w, h = window_size()
+    app.frameless = True
+    window = webview.create_window(
+        'RiftScreen', url, width=w, height=h, min_size=(720, 600), frameless=True,
+        easy_drag=False, resizable=True, background_color='#1e0b03', text_select=False)
+    app.window = window
+
+    def on_closing():
+        if app.closed.is_set():
+            return True
+        threading.Thread(target=app.request_close, daemon=True).start()
+        return False                     # close after the server has stopped
+
+    window.events.closing += on_closing
+    storage = app.data_dir / 'webview'
+    webview.start(private_mode=False, storage_path=str(storage))
+
+
+def find_app_browser():
+    candidates = []
+    for env in ('PROGRAMFILES(X86)', 'PROGRAMFILES', 'LOCALAPPDATA'):
+        base = os.environ.get(env)
+        if base:
+            candidates += [Path(base) / 'Microsoft' / 'Edge' / 'Application' / 'msedge.exe',
+                           Path(base) / 'Google' / 'Chrome' / 'Application' / 'chrome.exe']
+    for c in candidates:
+        if c.exists():
+            return str(c)
+    for name in ('msedge', 'google-chrome', 'chromium', 'chromium-browser', 'chrome'):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def run_browser(app, url):
+    """Edge/Chrome app window with its own profile: the window's process ends when it is closed."""
+    exe = find_app_browser()
+    w, h = 1060, 960
+    if exe:
+        profile = app.data_dir / 'browser-profile'
+        proc = subprocess.Popen([exe, f'--app={url}', f'--window-size={w},{h}',
+                                 f'--user-data-dir={profile}', '--no-first-run',
+                                 '--no-default-browser-check'])
+        started = time.monotonic()
+        while proc.poll() is None and not app.closed.is_set():
+            time.sleep(0.3)
+        if app.closed.is_set():
+            with_suppress(proc.terminate)
+            return
+        if time.monotonic() - started > 3:
+            return                       # the user closed the window
+    else:
+        webbrowser.open(url)
+    # the window lives in another browser process: stop once the page stops polling
+    while not app.closed.is_set():
+        time.sleep(1.0)
+        if app.last_poll and time.monotonic() - app.last_poll > 8:
+            return
+
+
+def with_suppress(fn):
+    try:
+        fn()
+    except Exception:
+        pass
+
+
+def main():
+    win32.set_dpi_awareness()           # before any window or screen call
+    data_dir = portable_data_dir()
+    book_app = App(data_dir)
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    root.addHandler(book_app.book)
+    if not FROZEN:
+        console = logging.StreamHandler()
+        console.setFormatter(logging.Formatter('%(asctime)s %(message)s', '%H:%M:%S'))
+        root.addHandler(console)
+    app = book_app
+    # the installer starts the program with the language chosen in it; used once, on the first run
+    if '--first-lang' in sys.argv and app.settings.fresh:
+        i = sys.argv.index('--first-lang')
+        code = sys.argv[i + 1] if i + 1 < len(sys.argv) else ''
+        if code in LANGS:
+            app.settings['lang'] = code
+            app.settings.save()
+    app.book.add('ev_app_start', f'RiftScreen {app.version} started. Settings: {app.settings.path}',
+                 {'v': app.version, 'path': str(app.settings.path)})
+
+    control = ControlServer(app)
+    control.start()
+    control.ready.wait(10)
+    if control.port is None:
+        raise SystemExit(f'Could not start the window server: {control.error}')
+    if app.settings['autostart']:
+        threading.Timer(0.3, app.start_server).start()
+
+    try:
+        if NO_WINDOW:
+            app.frameless = os.environ.get('RIFTSCREEN_FRAMELESS') == '1'    # tests: look of the WebView window
+            print(control.url, flush=True)
+            app.closed.wait()
+        else:
+            used_webview = False
+            if not FORCE_BROWSER:
+                import importlib.util
+                used_webview = importlib.util.find_spec('webview') is not None
+                if not used_webview:
+                    log.info('pywebview is not installed — opening the window in the browser')
+            if used_webview:
+                try:
+                    run_webview(app, control.url)
+                except Exception:
+                    log.exception('WebView2 window failed — opening the window in the browser')
+                    app.frameless = False
+                    app.window = None
+                    run_browser(app, control.url)
+            else:
+                run_browser(app, control.url)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        # the window is gone: stop the server and turn the virtual display off
+        if not app.closing:
+            app.request_close()
+        r = app.runner
+        if r is not None:
+            r.join(12)
+        app.closed.set()
+
+
+if __name__ == '__main__':
+    main()

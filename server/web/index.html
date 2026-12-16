@@ -1,0 +1,848 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1e0b03">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="data:,">
+<title>RiftScreen</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/theme.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: #f3e3bd;
+               font: 15px/1.4 var(--fb); -webkit-user-select: none; user-select: none;
+               -webkit-touch-callout: none; overscroll-behavior: none; }
+  #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; touch-action: none; background: #000; }
+  canvas.hide-cursor { cursor: none; }
+
+  /* top menu: red ribbon bar that slides down */
+  #handle { position: fixed; top: 0; left: 50%; z-index: 9; width: 68px; height: 16px; padding: 0; transform: translateX(-50%);
+            border: 2px solid #d4a23e; border-top: 0; border-radius: 0 0 10px 10px; background: var(--wood);
+            box-shadow: 0 4px 8px rgba(0,0,0,.5); display: grid; place-items: center; cursor: pointer; opacity: .85; }
+  #toolbar { position: fixed; top: 0; left: 50%; z-index: 10; display: flex; flex-wrap: wrap; justify-content: center;
+             align-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 16px); padding: 12px 16px 14px;
+             border-radius: 0 0 12px 12px; border-bottom: 3px solid #e2b54a;
+             background: linear-gradient(rgba(0,0,0,.05), rgba(40,0,0,.4)), var(--red);
+             box-shadow: 0 0 0 2px #1e0b03, 0 10px 24px rgba(0,0,0,.55), inset 0 -14px 24px rgba(30,0,0,.45);
+             transform: translate(-50%, -115%); transition: transform .2s ease; }
+  #toolbar.show { transform: translate(-50%, 0); }
+  #toolbar .btn { font-size: 13px; padding: 0 13px; }
+  .status { display: flex; align-items: center; gap: 10px; padding: 0 14px; min-height: 44px; }
+  .status .gem { width: 14px; height: 14px; }
+  #statusText { font: 700 16px/1 var(--fh); white-space: nowrap; }
+  #monitorSel { width: 200px; font-size: 14px; }
+
+  /* overlay: connecting / waiting / PIN */
+  #overlay { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 20px;
+             background: linear-gradient(rgba(14,5,1,.6), rgba(14,5,1,.82)), var(--leather); }
+  #overlay .dialog { width: min(440px, 100%); }
+  .spinner { width: 40px; height: 40px; margin: 0 auto; border-radius: 50%; border: 4px solid rgba(90,49,16,.25);
+             border-top-color: #b8862e; border-right-color: #8f0706; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #pinForm { display: flex; flex-direction: column; gap: 14px; }
+  #pinForm label { font: 700 13px/1 var(--fs); letter-spacing: .12em; color: #6b3a14; text-align: center; }
+  #pin { height: 60px; width: 100%; margin-top: -6px; text-align: center; font: 700 32px/1 'Cormorant SC', Georgia, serif;
+         letter-spacing: .4em; color: #f6dc7f; -webkit-user-select: text; user-select: text; }
+  #ovNote { font-size: 13.5px; color: #5a3110; }
+  #ovLang { position: fixed; top: 12px; right: 12px; z-index: 25; }
+
+  #banner { position: fixed; left: 50%; bottom: 14px; z-index: 6; max-width: calc(100vw - 24px); transform: translateX(-50%);
+            padding: 10px 16px; text-align: center; pointer-events: none; color: #6b1408; font-weight: 500;
+            border: 2px solid #5a3110; border-radius: 6px; background: var(--parch); box-shadow: 0 0 0 1px #d4a23e, 0 0 0 3px #1e0b03, 0 8px 18px rgba(0,0,0,.5); }
+  .toast { top: 84px; }
+  #stats { position: fixed; left: 22px; bottom: 22px; z-index: 6; padding: 12px 16px; font-size: 13.5px; line-height: 1.5;
+           pointer-events: none; white-space: pre-line; border: 3px solid transparent; border-radius: 8px;
+           background: radial-gradient(ellipse at 50% 35%, rgba(0,0,0,0) 45%, rgba(25,8,0,.55)) padding-box, var(--leather) padding-box, var(--gold-edge) border-box;
+           box-shadow: 0 0 0 2px #1e0b03, 0 8px 18px rgba(0,0,0,.55); }
+  #statsTitle { font: 700 14px/1.2 var(--fh); color: #f0d27c; letter-spacing: .06em; margin-bottom: 4px; }
+  #statsMore { color: #e6d2a8; font-size: 12px; }
+  @media (max-width: 600px) { #toolbar .btn { padding: 0 9px; font-size: 12px; } #monitorSel { width: 150px; } }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="screen" width="16" height="9"></canvas></div>
+
+<button id="handle" data-t-aria="c_menu" data-t-title="c_menu"><svg width="14" height="10" viewBox="0 0 14 10" aria-hidden="true"><path d="M2 3l5 4 5-4" fill="none" stroke="#f0cc62" stroke-width="2"/></svg></button>
+<div id="toolbar" role="toolbar">
+  <div class="slot status"><span class="gem wait" id="dot"></span><span id="statusText"></span></div>
+  <div class="selwrap"><label for="monitorSel" data-t="c_display" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)"></label>
+    <select id="monitorSel" class="slot sel"></select></div>
+  <button class="btn" id="fitBtn" data-t="c_fit"></button>
+  <button class="btn" id="inputBtn" aria-pressed="false" data-t="c_control" data-t-title="c_controlTitle"></button>
+  <button class="btn" id="videoBtn" aria-pressed="false" data-t-title="c_smoothTitle" hidden></button>
+  <button class="btn" id="statsBtn" aria-pressed="false" data-t="c_stats"></button>
+  <button class="btn" id="fsBtn"></button>
+  <div id="barLang"></div>
+</div>
+
+<div id="overlay">
+  <div class="dialog" role="dialog" aria-labelledby="ovTitle">
+    <h1 class="ribbon" id="ovTitle"></h1>
+    <div class="spinner" id="spinner"></div>
+    <p id="ovText"></p>
+    <form id="pinForm" hidden>
+      <label for="pin" data-t="pin"></label>
+      <input id="pin" class="slot" inputmode="numeric" autocomplete="off" maxlength="16">
+      <button class="btn red" type="submit" data-t="connect"></button>
+      <p id="ovNote" data-t="remember"></p>
+    </form>
+  </div>
+  <div id="ovLang"></div>
+</div>
+<div id="banner" hidden></div>
+<div class="toast" id="toast" hidden></div>
+<div id="stats" hidden><div id="statsTitle"></div><div id="statsBody"></div><div id="statsMore"></div></div>
+<div class="modal" id="dialog" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+    <h2 class="ribbon" id="dlgTitle"></h2>
+    <p id="dlgText"></p>
+    <div class="row"><button class="btn" id="dlgCancel" data-t="cancel"></button><button class="btn red" id="dlgOk"></button></div>
+  </div>
+</div>
+
+<script src="/static/i18n.js"></script>
+<script src="/static/common.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const canvas = $('screen');
+const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('riftscreen.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('riftscreen.' + k, JSON.stringify(v)); } catch (e) { /* private mode */ } },
+};
+const clamp01 = v => Math.min(1, Math.max(0, v));
+
+const state = {
+  ws: null, retry: 0, halt: false, live: false, inputAllowed: true,
+  pin: '', monitor: store.get('monitor', null),
+  input: store.get('input', matchMedia('(pointer: coarse)').matches),
+  videoPref: store.get('video', true),
+  videoCapable: false,
+  serverVideo: null,
+  server: null,
+  host: '',
+  lang: store.get('lang', 'en'),
+  authed: false,
+  stats: { frames: 0, bytes: 0, tiles: 0, decodeMs: 0, vframes: 0, last: performance.now() },
+};
+if (!RS_I18N.T[state.lang]) state.lang = 'en';
+const T = (k, p) => rsT(state.lang, k, p);
+
+// PIN from the QR link -> storage, then remove it from the address bar
+(() => {
+  const params = new URLSearchParams(location.search);
+  const pin = params.get('pin');
+  if (pin) {
+    store.set('pin', pin);
+    params.delete('pin');
+    const rest = params.toString();
+    history.replaceState(null, '', location.pathname + (rest ? '?' + rest : ''));
+  }
+  state.pin = store.get('pin', '');
+})();
+
+// ---------------------------------------------------------------- language (follows the PC; switching here switches it there too)
+const menus = [RS.langMenu($('barLang'), pickLang), RS.langMenu($('ovLang'), pickLang)];
+function pickLang(code) {
+  applyLang(code);
+  if (state.authed) send({ t: 'lang', lang: code });
+}
+function applyLang(code) {
+  if (!RS_I18N.T[code]) return;
+  state.lang = code;
+  store.set('lang', code);
+  menus.forEach(m => m.set(code));
+  RS.applyStatic(document, code);
+  refreshTexts();
+}
+
+// ---------------------------------------------------------------- UI helpers (texts are kept as keys, so a language switch redraws them)
+const ui = { overlay: null, status: ['wait', 'c_connecting', null] };
+function overlay(titleKey, titleP, textKey, textP, opts = {}) {
+  ui.overlay = { titleKey, titleP, textKey, textP, opts };
+  $('overlay').hidden = false;
+  $('spinner').hidden = opts.spinner === false;
+  $('pinForm').hidden = !opts.pin;
+  drawOverlay();
+  if (opts.pin) setTimeout(() => $('pin').focus(), 50);
+}
+function drawOverlay() {
+  const o = ui.overlay;
+  if (!o) return;
+  $('ovTitle').textContent = T(o.titleKey, o.titleP);
+  $('ovText').textContent = o.textKey ? T(o.textKey, o.textP) : '';
+  $('ovText').hidden = !o.textKey;
+}
+const hideOverlay = () => { $('overlay').hidden = true; ui.overlay = null; };
+function setStatus(kind, key, params) { ui.status = [kind, key, params]; drawStatus(); }
+function drawStatus() {
+  const [kind, key, params] = ui.status;
+  $('dot').className = 'gem ' + (kind === 'ok' ? '' : kind === 'bad' ? 'off' : 'wait');
+  $('statusText').textContent = key === '@live' ? `${state.host || 'PC'} · ${params}` : T(key, params);
+}
+let toastTimer = 0;
+function toast(text, level) {
+  const t = $('toast');
+  t.textContent = text; t.className = 'toast' + (level === 'warn' ? ' warn' : ''); t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, level === 'warn' ? 9000 : 3500);
+}
+let toolbarTimer = 0;
+function showToolbar(ms = 3500) {
+  $('toolbar').classList.add('show');
+  clearTimeout(toolbarTimer);
+  toolbarTimer = setTimeout(hideToolbar, ms);
+}
+function hideToolbar() {
+  const tb = $('toolbar');
+  const busy = tb.matches(':hover') || !$('barLang').querySelector('.menu').hidden
+    || (tb.contains(document.activeElement) && document.activeElement.tagName === 'SELECT');
+  if (busy) { toolbarTimer = setTimeout(hideToolbar, 1500); return; }
+  tb.classList.remove('show');
+}
+$('handle').addEventListener('click', () => {
+  if ($('toolbar').classList.contains('show')) hideToolbar(); else showToolbar(6000);
+});
+$('toolbar').addEventListener('pointerdown', () => showToolbar(6000));
+document.addEventListener('mousemove', e => { if (e.clientY < 20) showToolbar(); });
+
+function screenSize() {
+  let sw = screen.width, sh = screen.height;
+  const landscape = innerWidth > innerHeight;
+  if ((sw > sh) !== landscape) [sw, sh] = [sh, sw];      // iOS reports portrait size always
+  return { sw, sh, dpr: devicePixelRatio || 1 };
+}
+function updateFitLabel() {
+  const s = screenSize();
+  $('fitBtn').title = T('c_fitTitle', { res: `${Math.round(s.sw * s.dpr)}×${Math.round(s.sh * s.dpr)}` });
+}
+function updateFsLabel() { $('fsBtn').textContent = T(fsElement() ? 'c_fullExit' : 'c_full'); }
+
+function layout() {
+  const w = canvas.width, h = canvas.height;
+  const s = Math.min(innerWidth / w, innerHeight / h);
+  canvas.style.width = Math.floor(w * s) + 'px';
+  canvas.style.height = Math.floor(h * s) + 'px';
+}
+function setSize(w, h) {
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  layout();
+}
+let resizeTimer = 0;
+addEventListener('resize', () => {
+  layout();
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { updateFitLabel(); send({ t: 'screen', ...screenSize() }); }, 300);
+});
+
+let monitorList = null, monitorCurrent = 'auto';
+function fillMonitors(list, current) {
+  if (!list) return;
+  monitorList = list; monitorCurrent = current;
+  const sel = $('monitorSel');
+  sel.textContent = '';
+  const add = (value, text) => {
+    const o = document.createElement('option'); o.value = value; o.textContent = text; sel.appendChild(o);
+  };
+  add('auto', T('c_auto'));
+  for (const m of list) {
+    const kind = T(m.virtual ? 'kindVirtual' : (m.primary ? 'kindMain' : 'kindDisplay'));
+    add(m.device, `${m.device.replace(/^\\\\\.\\/, '')} — ${m.width}×${m.height} (${kind})`);
+  }
+  sel.value = [...sel.options].some(o => o.value === current) ? current : 'auto';
+}
+$('monitorSel').addEventListener('change', e => {
+  state.monitor = e.target.value;
+  monitorCurrent = state.monitor;
+  store.set('monitor', state.monitor);
+  send({ t: 'select', monitor: state.monitor });
+});
+
+$('fitBtn').addEventListener('click', () => {
+  send({ t: 'fit', ...screenSize() });
+  toast(T('c_fitSent'));
+});
+$('statsBtn').addEventListener('click', e => {
+  const on = $('stats').hidden;
+  $('stats').hidden = !on;
+  e.currentTarget.setAttribute('aria-pressed', String(on));
+  e.currentTarget.classList.toggle('on', on);
+});
+
+function refreshTexts() {
+  drawOverlay();
+  drawStatus();
+  updateFitLabel();
+  updateFsLabel();
+  updateVideoUI();
+  if (monitorList) fillMonitors(monitorList, $('monitorSel').value || monitorCurrent);
+  if (!$('banner').hidden) $('banner').textContent = T('c_banner');
+  drawStats();
+}
+
+// ---------------------------------------------------------------- fullscreen & wake lock
+const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
+$('fsBtn').addEventListener('click', async () => {
+  const el = document.documentElement;
+  try {
+    if (fsElement()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    else toast(T('c_noFs'), 'warn');
+  } catch (err) {
+    toast(T('c_fsErr', { detail: err.message }), 'warn');
+  }
+});
+for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) {
+  document.addEventListener(ev, () => { layout(); updateFsLabel(); });
+}
+let wakeLock = null;
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator && !wakeLock && !document.hidden) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch (e) { /* only on https/localhost; not critical */ }
+}
+
+// ---------------------------------------------------------------- connection
+let queue = Promise.resolve();
+function send(obj) {
+  const ws = state.ws;
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+}
+function connect() {
+  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.binaryType = 'arraybuffer';
+  state.ws = ws;
+  ws.onopen = () => {
+    state.retry = 0;
+    send({ t: 'hello', pin: state.pin, monitor: state.monitor, ...screenSize(), touch: navigator.maxTouchPoints > 1,
+           video: state.videoCapable && state.videoPref, ua: navigator.userAgent.slice(0, 160) });
+  };
+  ws.onmessage = ev => {
+    const data = ev.data;
+    queue = queue.then(() => {
+      if (typeof data === 'string') return onJson(JSON.parse(data));
+      return new DataView(data).getUint8(0) === 2 ? onVideo(data) : onFrame(data);
+    }).catch(err => console.error(err));
+  };
+  ws.onclose = () => {
+    if (state.ws !== ws) return;
+    state.ws = null;
+    state.live = false;
+    state.authed = false;
+    releaseAllInput(false);
+    if (state.halt) return;
+    setStatus('bad', 'c_statusNoLink');
+    overlay('c_noLink', null, 'c_noLinkText');
+    setTimeout(connect, Math.min(5000, 400 * 2 ** state.retry++));
+  };
+}
+
+function onJson(m) {
+  switch (m.t) {
+    case 'welcome':
+      state.authed = true;
+      state.inputAllowed = !!m.input;
+      state.host = m.host;
+      state.serverVideo = m.video;
+      if (m.lang && m.lang !== state.lang) applyLang(m.lang);
+      updateVideoUI();
+      fillMonitors(m.monitors, m.monitor);
+      updateInputUI();
+      updateFitLabel();
+      setStatus('wait', 'c_waitImage');
+      overlay('c_connected', { host: m.host }, 'c_waitImage');
+      requestWakeLock();
+      break;
+    case 'lang':
+      applyLang(m.lang);
+      break;
+    case 'error':
+      state.halt = true;
+      if (m.lang && m.lang !== state.lang) applyLang(m.lang);
+      if (m.code === 'pin' || m.code === 'needpin') {
+        store.set('pin', '');
+        overlay('pinTitle', { host: state.host || location.hostname },
+                m.code === 'pin' ? 'c_pinWrong' : 'pinText', null, { spinner: false, pin: true });
+      } else {
+        overlay('c_refused', null, m.code === 'blocked' ? 'c_blocked' : null, null, { spinner: false });
+        if (m.code !== 'blocked') $('ovText').textContent = m.text || '';
+        setTimeout(() => { state.halt = false; connect(); }, 60000);
+      }
+      break;
+    case 'status':
+      if (m.state === 'waiting') {
+        state.live = false;
+        fillMonitors(m.monitors, m.monitor);
+        setStatus('wait', 'c_statusInactive');
+        overlay('c_inactiveTitle', null, m.monitor === 'auto' ? 'c_inactiveAuto' : 'c_inactiveSel');
+        showToolbar(8000);
+      }
+      break;
+    case 'config':
+      setSize(m.width, m.height);
+      state.live = true;
+      fillMonitors(m.monitors, m.monitor);
+      setStatus('ok', '@live', `${m.width}×${m.height}`);
+      $('banner').hidden = !m.fallback;
+      $('banner').textContent = T('c_banner');
+      state.firstFrame = true;            // overlay goes away once this monitor's first frame is drawn
+      break;
+    case 'notice': {
+      const key = 'n_' + m.code;
+      toast(m.code && RS_I18N.T.en[key] !== undefined ? T(key, m.p || {}) : m.text, m.level);
+      break;
+    }
+    case 'stats':
+      state.server = m;
+      break;
+  }
+}
+
+const decodeJpeg = blob => {
+  if (typeof createImageBitmap === 'function') {
+    return createImageBitmap(blob).catch(() => decodeWithImage(blob));
+  }
+  return decodeWithImage(blob);
+};
+function decodeWithImage(blob) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = e => { URL.revokeObjectURL(url); reject(e); };
+    img.src = url;
+  });
+}
+
+async function onFrame(buf) {
+  const dv = new DataView(buf);
+  if (dv.getUint8(0) !== 1) return;
+  const seq = dv.getUint32(1, true);
+  try {
+    await finishVideo();
+    const fw = dv.getUint16(5, true), fh = dv.getUint16(7, true), n = dv.getUint16(9, true);
+    if (fw !== canvas.width || fh !== canvas.height) setSize(fw, fh);
+    const t0 = performance.now();
+    const jobs = [];
+    let off = 11;
+    for (let i = 0; i < n; i++) {
+      const x = dv.getUint16(off, true), y = dv.getUint16(off + 2, true), len = dv.getUint32(off + 8, true);
+      off += 12;
+      const blob = new Blob([new Uint8Array(buf, off, len)], { type: 'image/jpeg' });
+      off += len;
+      jobs.push(decodeJpeg(blob).then(img => ({ x, y, img })));
+    }
+    const tiles = await Promise.all(jobs);
+    for (const t of tiles) {
+      ctx.drawImage(t.img, t.x, t.y);
+      if (t.img.close) t.img.close();
+    }
+    const s = state.stats;
+    s.frames++; s.bytes += buf.byteLength; s.tiles += n; s.decodeMs += performance.now() - t0;
+    if (state.firstFrame && state.live) {
+      state.firstFrame = false;
+      if (!$('overlay').hidden) { hideOverlay(); showToolbar(4000); }
+    }
+  } finally {
+    send({ t: 'ack', seq });          // always ack, or the server stops sending
+  }
+}
+
+function drawStats() {
+  if ($('stats').hidden) return;
+  const v = state.server, ls = state.lastStats;
+  $('statsTitle').textContent = v ? (v.mode === 'video' ? T('c_modeVideo', { codec: v.codec }) : T('c_modeJpeg')) : '…';
+  if (!ls) return;
+  $('statsBody').textContent = T('c_statScreen', { fps: ls.fps, mbps: ls.mbps }) +
+    (v ? '\n' + T('c_statPc', { fps: v.grabFps, ms: v.grabMs, enc: v.encMs }) : '') +
+    '\n' + T('c_statJpeg', { tiles: ls.tiles, ms: ls.decode });
+  $('statsMore').textContent = `${canvas.width}×${canvas.height}` + (v ? ` · ${v.changeFps}/s changed, ${v.sentFps}/s sent` +
+    (v.encPending ? `, encoder holds ${v.encPending}` : '') : '') +
+    (state.videoCapable ? ls.video : '\n' + T('c_statNoH264', { why: T(window.isSecureContext ? 'c_whyCodecs' : 'c_whyHttps') }));
+}
+setInterval(() => {
+  const s = state.stats, now = performance.now(), dt = (now - s.last) / 1000;
+  const f = s.frames || 1;
+  state.lastStats = {
+    fps: ((s.frames + s.vframes) / dt).toFixed(1), mbps: (s.bytes * 8 / dt / 1e6).toFixed(2),
+    tiles: (s.tiles / f).toFixed(1), decode: (s.decodeMs / f).toFixed(1),
+    video: state.videoCapable ? videoStatsLine(dt) : '',
+  };
+  drawStats();
+  s.frames = s.bytes = s.tiles = s.decodeMs = s.vframes = 0;
+  vid.n = { chunks: 0, keys: 0, skipped: 0, outputs: 0 };
+  s.last = now;
+}, 1000);
+
+// ---------------------------------------------------------------- input
+const inputOn = () => state.input && state.inputAllowed && state.live;
+function updateInputUI() {
+  const btn = $('inputBtn');
+  btn.hidden = !state.inputAllowed;
+  const on = state.input && state.inputAllowed;
+  btn.setAttribute('aria-pressed', String(on));
+  btn.classList.toggle('on', on);
+  canvas.classList.toggle('hide-cursor', on);
+}
+$('inputBtn').addEventListener('click', () => {
+  state.input = !state.input;
+  store.set('input', state.input);
+  if (!state.input) releaseAllInput(true);
+  updateInputUI();
+  toast(T(state.input ? 'c_ctrlOn' : 'c_ctrlOff'));
+});
+let idleCursorTimer = 0;
+canvas.addEventListener('mousemove', () => {
+  if (inputOn()) return;
+  canvas.classList.remove('hide-cursor');
+  clearTimeout(idleCursorTimer);
+  idleCursorTimer = setTimeout(() => canvas.classList.add('hide-cursor'), 2500);
+});
+
+const pressedButtons = new Set();
+const pressedKeys = new Set();
+function norm(e) {
+  const r = canvas.getBoundingClientRect();
+  return [clamp01((e.clientX - r.left) / r.width), clamp01((e.clientY - r.top) / r.height)];
+}
+function button(b, down, pos) {
+  if (down) pressedButtons.add(b); else pressedButtons.delete(b);
+  const msg = { t: 'b', b, d: down ? 1 : 0 };
+  if (pos) { msg.x = pos[0]; msg.y = pos[1]; }
+  send(msg);
+}
+let pendingMove = null, moveRaf = 0;
+function queueMove(pos) { pendingMove = pos; if (!moveRaf) moveRaf = requestAnimationFrame(flushMove); }
+function flushMove() {
+  moveRaf = 0;
+  if (pendingMove) { send({ t: 'm', x: pendingMove[0], y: pendingMove[1] }); pendingMove = null; }
+}
+const wheelAcc = { x: 0, y: 0 };
+let wheelRaf = 0;
+function queueWheel() { if (!wheelRaf) wheelRaf = requestAnimationFrame(flushWheel); }
+function flushWheel() {
+  wheelRaf = 0;
+  const dy = Math.trunc(wheelAcc.y), dx = Math.trunc(wheelAcc.x);
+  if (dy || dx) { send({ t: 'w', dy, dx }); wheelAcc.y -= dy; wheelAcc.x -= dx; }
+}
+
+// mouse & pen: buttons map 1:1
+const BUTTON_BIT = { 0: 1, 1: 4, 2: 2, 3: 8, 4: 16 };
+canvas.addEventListener('pointerdown', e => {
+  if (!inputOn()) return;
+  e.preventDefault();
+  if (e.pointerType === 'touch') return touchDown(e);
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  pendingMove = null;
+  button(e.button, true, norm(e));
+});
+canvas.addEventListener('pointermove', e => {
+  if (!inputOn()) return;
+  if (e.pointerType === 'touch') return touchMove(e);
+  if (e.button >= 0 && BUTTON_BIT[e.button]) {            // second button pressed while another is held
+    const down = (e.buttons & BUTTON_BIT[e.button]) !== 0;
+    if (down !== pressedButtons.has(e.button)) { flushMove(); button(e.button, down, norm(e)); return; }
+  }
+  queueMove(norm(e));
+});
+function pointerUp(e) {
+  if (!inputOn()) return;
+  if (e.pointerType === 'touch') return touchUp(e, e.type === 'pointercancel');
+  e.preventDefault();
+  flushMove();
+  if (pressedButtons.has(e.button)) button(e.button, false, norm(e));
+}
+canvas.addEventListener('pointerup', pointerUp);
+canvas.addEventListener('pointercancel', pointerUp);
+canvas.addEventListener('mouseup', e => { if (e.button === 3 || e.button === 4) e.preventDefault(); });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('wheel', e => {
+  if (!inputOn()) return;
+  e.preventDefault();
+  const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1;   // lines/pages -> pixels
+  wheelAcc.y += -e.deltaY * k * 1.2;                                  // 100 px (one notch) -> 120
+  wheelAcc.x += e.deltaX * k * 1.2;
+  queueWheel();
+}, { passive: false });
+
+// touch: tap = click, drag = drag, long press = right click, two fingers = scroll
+const touches = new Map();
+let tmode = null, tstart = null, tlast = null, lpTimer = 0, scrollPrev = null;
+function centroid() {
+  let x = 0, y = 0;
+  for (const p of touches.values()) { x += p.x; y += p.y; }
+  return { x: x / touches.size, y: y / touches.size };
+}
+function touchDown(e) {
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (touches.size === 1) {
+    const pos = norm(e);
+    tmode = 'pending';
+    tstart = { x: e.clientX, y: e.clientY, pos };
+    tlast = pos;
+    send({ t: 'm', x: pos[0], y: pos[1] });
+    clearTimeout(lpTimer);
+    lpTimer = setTimeout(() => {
+      if (tmode !== 'pending') return;
+      button(2, true, tstart.pos); button(2, false, tstart.pos);
+      tmode = 'done';
+      if (navigator.vibrate) navigator.vibrate(15);
+    }, 550);
+  } else if (touches.size === 2) {
+    clearTimeout(lpTimer);
+    if (tmode === 'drag') { flushMove(); button(0, false, tlast); }
+    tmode = 'scroll';
+    scrollPrev = centroid();
+  }
+}
+function touchMove(e) {
+  if (!touches.has(e.pointerId)) return;
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (tmode === 'pending' && Math.hypot(e.clientX - tstart.x, e.clientY - tstart.y) > 10) {
+    clearTimeout(lpTimer);
+    tmode = 'drag';
+    button(0, true, tstart.pos);
+  }
+  if (tmode === 'drag') {
+    tlast = norm(e);
+    queueMove(tlast);
+  } else if (tmode === 'scroll' && touches.size >= 2) {
+    const c = centroid();
+    wheelAcc.y += (c.y - scrollPrev.y) * 3;      // natural scrolling, 40 px of finger = 1 notch
+    wheelAcc.x += -(c.x - scrollPrev.x) * 3;
+    scrollPrev = c;
+    queueWheel();
+  }
+}
+function touchUp(e, cancelled) {
+  if (!touches.has(e.pointerId)) return;
+  touches.delete(e.pointerId);
+  if (tmode === 'pending') {
+    clearTimeout(lpTimer);
+    if (!cancelled) { button(0, true, tstart.pos); button(0, false, tstart.pos); }
+    tmode = 'done';
+  } else if (tmode === 'drag') {
+    flushMove();
+    button(0, false, tlast);
+    tmode = 'done';
+  } else if (tmode === 'scroll' && touches.size) {
+    scrollPrev = centroid();
+  }
+  if (touches.size === 0) tmode = null;
+}
+
+// keyboard (physical keys; the host's keyboard layout applies)
+addEventListener('keydown', e => {
+  if (!inputOn() || (e.target instanceof Element && e.target.closest('input, select, form'))) return;
+  if (!e.code || e.code === 'Unidentified' || e.code === 'F11') return;
+  e.preventDefault();
+  pressedKeys.add(e.code);
+  send({ t: 'k', c: e.code, d: 1 });
+});
+addEventListener('keyup', e => {
+  if (!pressedKeys.has(e.code)) return;
+  e.preventDefault();
+  pressedKeys.delete(e.code);
+  send({ t: 'k', c: e.code, d: 0 });
+});
+
+function releaseAllInput(notify) {
+  if (notify) {
+    for (const b of pressedButtons) send({ t: 'b', b, d: 0 });
+    for (const c of pressedKeys) send({ t: 'k', c, d: 0 });
+  }
+  pressedButtons.clear();
+  pressedKeys.clear();
+  touches.clear();
+  tmode = null;
+  clearTimeout(lpTimer);
+}
+addEventListener('blur', () => releaseAllInput(true));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) releaseAllInput(true); else requestWakeLock();
+});
+$('pinForm').addEventListener('submit', e => {
+  e.preventDefault();
+  state.pin = $('pin').value.trim();
+  store.set('pin', state.pin);
+  state.halt = false;
+  overlay('c_connecting', null, null);
+  connect();
+});
+
+// ---------------------------------------------------------------- smooth video (H.264 via WebCodecs)
+const VIDEO_CODEC = 'avc1.640033';
+const vid = { decoder: null, needKey: true, pending: false, lastKeyReq: 0, errors: 0,
+              software: false, sinceOutput: 0, lastError: '',
+              n: { chunks: 0, keys: 0, skipped: 0, outputs: 0 } };
+
+async function detectVideo() {
+  if (!window.isSecureContext || typeof VideoDecoder === 'undefined') return false;
+  try {
+    const r = await VideoDecoder.isConfigSupported({ codec: VIDEO_CODEC, optimizeForLatency: true });
+    return !!r.supported;
+  } catch (e) { return false; }
+}
+function videoStatsLine(dt) {
+  const n = vid.n, d = vid.decoder;
+  return `\nvideo: ${(n.chunks / dt).toFixed(0)}/s in (${n.keys} key, ${n.skipped} skipped), ` +
+    `${(n.outputs / dt).toFixed(0)}/s shown, ${vid.errors} errors\n` +
+    `decoder: ${d ? d.state : 'none'}, ${vid.software ? 'software' : 'hardware/auto'}, queue ${d ? d.decodeQueueSize : 0}` +
+    (vid.lastError ? `\nlast error: ${vid.lastError}` : '');
+}
+function requestKey() {
+  const now = performance.now();
+  if (now - vid.lastKeyReq > 500) { vid.lastKeyReq = now; send({ t: 'key' }); }
+}
+function videoDecoder() {
+  if (vid.decoder && vid.decoder.state !== 'closed') return vid.decoder;
+  vid.decoder = new VideoDecoder({
+    output: frame => {
+      try { ctx.drawImage(frame, 0, 0); } finally { frame.close(); }
+      state.stats.vframes++;
+      vid.n.outputs++;
+      vid.sinceOutput = 0;
+    },
+    error: err => {
+      console.warn('VideoDecoder error', err);
+      vid.lastError = String((err && err.message) || err).slice(0, 120);
+      vid.decoder = null;
+      vid.needKey = true;
+      if (++vid.errors >= 5) {
+        state.videoPref = false;
+        send({ t: 'video', on: false });
+        updateVideoUI();
+        toast(T('c_decodeFail'), 'warn');
+      } else {
+        requestKey();
+      }
+    },
+  });
+  vid.decoder.configure({ codec: VIDEO_CODEC, optimizeForLatency: true,
+                         hardwareAcceleration: vid.software ? 'prefer-software' : 'no-preference' });
+  vid.needKey = true;
+  return vid.decoder;
+}
+async function onVideo(buf) {
+  const dv = new DataView(buf);
+  const seq = dv.getUint32(1, true);
+  try {
+    const w = dv.getUint16(5, true), h = dv.getUint16(7, true), key = dv.getUint8(9) === 1;
+    if (w !== canvas.width || h !== canvas.height) setSize(w, h);
+    if (!state.videoCapable) return;
+    vid.n.chunks++;
+    if (key) vid.n.keys++;
+    let dec = videoDecoder();
+    if (vid.needKey && !key) { vid.n.skipped++; requestKey(); return; }
+    dec.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: seq, data: new Uint8Array(buf, 10) }));
+    vid.needKey = false;
+    vid.pending = true;
+    // watchdog: some hardware decoders keep every frame to themselves; fall back to software
+    if (++vid.sinceOutput > 24 && !vid.software) {
+      vid.software = true;
+      vid.sinceOutput = 0;
+      try { dec.close(); } catch (e) { /* already closed */ }
+      vid.decoder = null;
+      vid.needKey = true;
+      vid.pending = false;
+      requestKey();
+      toast(T('c_swDecoder'), 'warn');
+      return;
+    }
+    state.stats.bytes += buf.byteLength;
+    if (dec.decodeQueueSize > 2) {          // let the decoder catch up before asking for more
+      await new Promise(resolve => {
+        dec.addEventListener('dequeue', resolve, { once: true });
+        setTimeout(resolve, 250);
+      });
+    }
+  } catch (err) {
+    console.warn(err);
+    vid.needKey = true;
+    requestKey();
+  } finally {
+    send({ t: 'ack', seq });
+  }
+}
+async function finishVideo() {
+  // before JPEG tiles: draw every pending video frame, so none lands on top later
+  if (!vid.pending) return;
+  vid.pending = false;
+  const dec = vid.decoder;
+  if (dec && dec.state === 'configured') {
+    try { await dec.flush(); } catch (e) { /* decoder reset */ }
+  }
+  vid.needKey = true;                       // after flush the next chunk must be a key frame
+}
+function secureUrl() {
+  const port = state.serverVideo && state.serverVideo.httpsPort;
+  return port ? `https://${location.hostname}:${port}/?pin=${encodeURIComponent(state.pin || '')}` : null;
+}
+function updateVideoUI() {
+  const btn = $('videoBtn');
+  const sv = state.serverVideo;
+  if (!sv) { btn.hidden = true; return; }
+  if (state.videoCapable) {
+    btn.hidden = false;
+    btn.textContent = T('c_smooth');
+    btn.setAttribute('aria-pressed', String(!!state.videoPref));
+    btn.classList.toggle('on', !!state.videoPref);
+  } else if (!window.isSecureContext && secureUrl()) {
+    btn.hidden = false;
+    btn.textContent = T('c_smoothMore');
+    btn.setAttribute('aria-pressed', 'false');
+    btn.classList.remove('on');
+  } else {
+    btn.hidden = true;
+  }
+}
+function showDialog(title, text, okLabel, onOk) {
+  $('dlgTitle').textContent = title;
+  $('dlgText').textContent = text;
+  $('dlgOk').textContent = okLabel;
+  $('dialog').hidden = false;
+  $('dlgOk').onclick = () => { $('dialog').hidden = true; onOk(); };
+  $('dlgCancel').onclick = () => { $('dialog').hidden = true; };
+}
+$('videoBtn').addEventListener('click', () => {
+  if (state.videoCapable) {
+    state.videoPref = !state.videoPref;
+    store.set('video', state.videoPref);
+    send({ t: 'video', on: state.videoPref });
+    updateVideoUI();
+    toast(T(state.videoPref ? 'c_smoothOn' : 'c_smoothOff'));
+    return;
+  }
+  const url = secureUrl();
+  showDialog(T('c_httpsTitle'), T('c_httpsText'), T('c_go'), () => { location.href = url; });
+});
+
+layout();
+applyLang(state.lang);
+updateInputUI();
+setStatus('wait', 'c_connecting');
+overlay('c_connecting', null, null);
+(async () => {
+  try {                                   // the PC's language, before the PIN is known
+    const r = await fetch('/api/lang', { cache: 'no-store' });
+    const info = await r.json();
+    state.host = info.host || '';
+    if (info.lang) applyLang(info.lang);
+  } catch (e) { /* older server */ }
+  state.videoCapable = await detectVideo();
+  connect();
+})();
+</script>
+</body>
+</html>
