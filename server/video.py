@@ -1,4 +1,7 @@
 """H.264 encoding for the smooth-video mode (PyAV / FFmpeg).
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 
 Encoders are tried in order: AMD AMF, NVIDIA NVENC, Intel QSV, Media Foundation,
 then x264 on the CPU. The stream is Annex B with SPS/PPS in front of every key

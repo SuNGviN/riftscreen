@@ -1,3 +1,6 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 NAME = 'English'
 T = {
     # ---------------- PC window
@@ -45,6 +48,7 @@ T = {
     'vdDemo': 'Demo mode: a test pattern is shown instead of the screen.',
     'vdWinOnly': 'Works only on Windows.',
     'vdReadErr': 'Could not read the displays: {detail}',
+    'vdStandby': 'Virtual display is switched off while the server is stopped — RiftScreen switches it on when the server starts.',
     'on': 'Turn on',
     'off': 'Turn off',
     'driver': 'Driver…',
@@ -64,6 +68,9 @@ T = {
     'firewall': 'Firewall…',
     'folder': 'Program folder',
     'version': 'version {v}',
+    'legal': '© {year} {author} · free software under the MIT license, without any warranty',
+    'legalSource': 'Source code',
+    'legalLicense': 'License',
     'lang': 'Language',
     'minimize': 'Minimize',
     'close': 'Close',
@@ -93,6 +100,12 @@ T = {
     'ev_vd_already_off': 'The virtual display is already off',
     'ev_driver_start': 'Installing the virtual display driver… (Windows will ask for administrator rights)',
     'ev_driver_ok': 'The virtual display driver is installed',
+    'ev_vd_power_on': 'The virtual display was switched on.',
+    'ev_vd_power_off': 'The virtual display was switched off — only your real screens are left.',
+    'ev_vd_power_fail': 'Could not switch the virtual display on: {detail}',
+    'ev_vd_power_off_fail': 'Could not switch the virtual display off: {detail}. You can do it by hand: Device Manager → Display adapters → Virtual Display Driver → Disable device.',
+    'ev_vd_tasks_missing': 'Press “Driver…” once (Windows will ask for administrator rights) so that RiftScreen can remove the virtual display completely when it closes.',
+    'ev_old_instance': 'An earlier RiftScreen was stuck and has been closed.',
     'ev_url_copied': 'Address copied: {url}',
     'ev_pin_changed': 'PIN changed',
     'ev_video_on': 'Smooth video on',

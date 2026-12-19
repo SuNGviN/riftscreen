@@ -1,3 +1,6 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 NAME = '日本語'
 T = {
     'sub': 'ローカルネットワークでセカンドスクリーン',
@@ -44,6 +47,7 @@ T = {
     'vdDemo': 'デモモード：画面の代わりにテスト画像を表示しています。',
     'vdWinOnly': 'Windows でのみ動作します。',
     'vdReadErr': 'ディスプレイを読み取れませんでした：{detail}',
+    'vdStandby': 'サーバーが停止している間、仮想ディスプレイはオフです。サーバーを起動すると RiftScreen が自動でオンにします。',
     'on': 'オンにする',
     'off': 'オフにする',
     'driver': 'ドライバー…',
@@ -63,6 +67,9 @@ T = {
     'firewall': 'ファイアウォール…',
     'folder': 'プログラムフォルダー',
     'version': 'バージョン {v}',
+    'legal': '© {year} {author} · MIT ライセンスのフリーソフトウェア（無保証）',
+    'legalSource': 'ソースコード',
+    'legalLicense': 'ライセンス',
     'lang': '言語',
     'minimize': '最小化',
     'close': '閉じる',
@@ -91,6 +98,12 @@ T = {
     'ev_vd_already_off': '仮想ディスプレイはすでにオフです',
     'ev_driver_start': '仮想ディスプレイのドライバーをインストールしています…（Windows が管理者権限を求めます）',
     'ev_driver_ok': '仮想ディスプレイのドライバーをインストールしました',
+    'ev_vd_power_on': '仮想ディスプレイをオンにしました。',
+    'ev_vd_power_off': '仮想ディスプレイをオフにしました。実際の画面だけが残っています。',
+    'ev_vd_power_fail': '仮想ディスプレイをオンにできませんでした：{detail}',
+    'ev_vd_power_off_fail': '仮想ディスプレイをオフにできませんでした：{detail}。手動の場合：デバイス マネージャー → ディスプレイ アダプター → Virtual Display Driver → デバイスを無効にする。',
+    'ev_vd_tasks_missing': '「ドライバー…」を一度押してください（Windows が管理者権限を求めます）。これで RiftScreen は終了時に仮想ディスプレイを完全に取り除けます。',
+    'ev_old_instance': '以前の RiftScreen が応答しなくなっていたため、終了しました。',
     'ev_url_copied': 'アドレスをコピーしました：{url}',
     'ev_pin_changed': 'PIN を変更しました',
     'ev_video_on': 'なめらかな映像：オン',

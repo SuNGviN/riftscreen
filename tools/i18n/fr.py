@@ -1,3 +1,6 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 NAME = 'Français'
 T = {
     'sub': 'Un second écran via votre réseau local',
@@ -44,6 +47,7 @@ T = {
     'vdDemo': 'Mode démo : une mire de test est affichée à la place de l’écran.',
     'vdWinOnly': 'Fonctionne uniquement sous Windows.',
     'vdReadErr': 'Impossible de lire les écrans : {detail}',
+    'vdStandby': 'L’écran virtuel est éteint tant que le serveur est arrêté — RiftScreen l’allume au démarrage du serveur.',
     'on': 'Allumer',
     'off': 'Éteindre',
     'driver': 'Pilote…',
@@ -63,6 +67,9 @@ T = {
     'firewall': 'Pare-feu…',
     'folder': 'Dossier du programme',
     'version': 'version {v}',
+    'legal': '© {year} {author} · logiciel libre sous licence MIT, sans aucune garantie',
+    'legalSource': 'Code source',
+    'legalLicense': 'Licence',
     'lang': 'Langue',
     'minimize': 'Réduire',
     'close': 'Fermer',
@@ -91,6 +98,12 @@ T = {
     'ev_vd_already_off': 'L’écran virtuel est déjà éteint',
     'ev_driver_start': 'Installation du pilote d’écran virtuel… (Windows demandera les droits d’administrateur)',
     'ev_driver_ok': 'Le pilote d’écran virtuel est installé',
+    'ev_vd_power_on': 'L’écran virtuel a été allumé.',
+    'ev_vd_power_off': 'L’écran virtuel a été éteint — il ne reste que vos vrais écrans.',
+    'ev_vd_power_fail': 'Impossible d’allumer l’écran virtuel : {detail}',
+    'ev_vd_power_off_fail': 'Impossible d’éteindre l’écran virtuel : {detail}. À la main : Gestionnaire de périphériques → Cartes graphiques → Virtual Display Driver → Désactiver l’appareil.',
+    'ev_vd_tasks_missing': 'Cliquez une fois sur « Pilote… » (Windows demandera les droits d’administrateur) pour que RiftScreen puisse retirer complètement l’écran virtuel à la fermeture.',
+    'ev_old_instance': 'Un RiftScreen précédent était bloqué et a été fermé.',
     'ev_url_copied': 'Adresse copiée : {url}',
     'ev_pin_changed': 'PIN changé',
     'ev_video_on': 'Vidéo fluide activée',

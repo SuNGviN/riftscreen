@@ -1,3 +1,6 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 """Rewrite an H.264 SPS so decoders output every frame at once.
 
 Without VUI bitstream_restriction a decoder must assume frames may be

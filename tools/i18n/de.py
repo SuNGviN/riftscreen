@@ -1,3 +1,6 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 NAME = 'Deutsch'
 T = {
     'sub': 'Zweiter Bildschirm über das lokale Netzwerk',
@@ -44,6 +47,7 @@ T = {
     'vdDemo': 'Demo-Modus: statt des Bildschirms wird ein Testbild gezeigt.',
     'vdWinOnly': 'Funktioniert nur unter Windows.',
     'vdReadErr': 'Bildschirme konnten nicht gelesen werden: {detail}',
+    'vdStandby': 'Der virtuelle Bildschirm ist ausgeschaltet, solange der Server gestoppt ist — RiftScreen schaltet ihn beim Serverstart ein.',
     'on': 'Einschalten',
     'off': 'Ausschalten',
     'driver': 'Treiber…',
@@ -63,6 +67,9 @@ T = {
     'firewall': 'Firewall…',
     'folder': 'Programmordner',
     'version': 'Version {v}',
+    'legal': '© {year} {author} · freie Software unter der MIT-Lizenz, ohne jede Gewährleistung',
+    'legalSource': 'Quellcode',
+    'legalLicense': 'Lizenz',
     'lang': 'Sprache',
     'minimize': 'Minimieren',
     'close': 'Schließen',
@@ -91,6 +98,12 @@ T = {
     'ev_vd_already_off': 'Der virtuelle Bildschirm ist bereits aus',
     'ev_driver_start': 'Treiber für den virtuellen Bildschirm wird installiert… (Windows fragt nach Administratorrechten)',
     'ev_driver_ok': 'Der Treiber für den virtuellen Bildschirm ist installiert',
+    'ev_vd_power_on': 'Der virtuelle Bildschirm wurde eingeschaltet.',
+    'ev_vd_power_off': 'Der virtuelle Bildschirm wurde ausgeschaltet — nur Ihre echten Bildschirme sind übrig.',
+    'ev_vd_power_fail': 'Der virtuelle Bildschirm konnte nicht eingeschaltet werden: {detail}',
+    'ev_vd_power_off_fail': 'Der virtuelle Bildschirm konnte nicht ausgeschaltet werden: {detail}. Von Hand: Geräte-Manager → Grafikkarten → Virtual Display Driver → Gerät deaktivieren.',
+    'ev_vd_tasks_missing': 'Drücken Sie einmal „Treiber…“ (Windows fragt nach Administratorrechten), damit RiftScreen den virtuellen Bildschirm beim Beenden ganz entfernen kann.',
+    'ev_old_instance': 'Ein früheres RiftScreen hing und wurde beendet.',
     'ev_url_copied': 'Adresse kopiert: {url}',
     'ev_pin_changed': 'PIN geändert',
     'ev_video_on': 'Flüssiges Video an',

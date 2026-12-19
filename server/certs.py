@@ -1,3 +1,6 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 """Self-signed HTTPS certificate. Browsers only allow the H.264 decoder
 (WebCodecs) on secure pages, so the server also listens on HTTPS."""
 import datetime

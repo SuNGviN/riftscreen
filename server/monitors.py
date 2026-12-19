@@ -1,5 +1,11 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 """Display enumeration and resolution changes (Windows)."""
+import os
 import re
+import subprocess
+import time
 from ctypes import byref, sizeof
 from dataclasses import asdict, dataclass
 
@@ -121,24 +127,79 @@ def _detach(device):
     return w.ChangeDisplaySettingsExW(None, None, None, 0, None)
 
 
-def detach_virtual(device, monitors_fn=None, detach_fn=None, extend_fn=None):
+def set_primary(device, monitors_fn=None, change_fn=None):
+    """Make `device` the main display: move every monitor so that it sits at (0, 0)."""
+    monitors_fn = monitors_fn or list_monitors
+    change_fn = change_fn or _move_monitor
+    mons = monitors_fn()
+    target = next((x for x in mons if x.device == device), None)
+    if target is None:
+        return False, 'display not found'
+    if target.primary:
+        return True, 'already the main display'
+    dx, dy = target.left, target.top
+    for m in sorted(mons, key=lambda x: x.device != device):    # the new main display first
+        rc = change_fn(m.device, m.left - dx, m.top - dy, m.device == device)
+        if rc != w.DISP_CHANGE_SUCCESSFUL:
+            w.ChangeDisplaySettingsExW(None, None, None, 0, None)
+            return False, f'Windows refused: {w.DISP_CHANGE_MESSAGES.get(rc, rc)}'
+    rc = w.ChangeDisplaySettingsExW(None, None, None, 0, None)
+    return rc == w.DISP_CHANGE_SUCCESSFUL, f'code {rc}'
+
+
+def ensure_physical_primary(monitors_fn=None, primary_fn=None):
+    """If a virtual monitor became the main display while a physical one is on,
+    give the main display back to the physical one. Returns (changed, message)."""
+    monitors_fn = monitors_fn or list_monitors
+    primary_fn = primary_fn or set_primary
+    mons = monitors_fn()
+    main = next((x for x in mons if x.primary), None)
+    physical = [x for x in mons if not x.virtual]
+    if main is None or not main.virtual or not physical:
+        return False, 'ok'
+    ok, msg = primary_fn(physical[0].device)
+    return ok, msg
+
+
+def _move_monitor(device, left, top, primary):
+    dm = w.DEVMODEW()
+    dm.dmSize = sizeof(dm)
+    if not w.EnumDisplaySettingsExW(device, w.ENUM_CURRENT_SETTINGS, byref(dm), 0):
+        return w.DISP_CHANGE_FAILED
+    dm.dmFields = w.DM_POSITION
+    dm.dmPosition.x = left
+    dm.dmPosition.y = top
+    flags = w.CDS_UPDATEREGISTRY | w.CDS_NORESET | (w.CDS_SET_PRIMARY if primary else 0)
+    return w.ChangeDisplaySettingsExW(device, byref(dm), None, flags, None)
+
+
+def detach_virtual(device, monitors_fn=None, detach_fn=None, extend_fn=None, primary_fn=None):
     """Turn off one virtual monitor so its windows move to the remaining screens.
 
-    Safety: never the primary display, only if a physical monitor stays on,
-    and if afterwards no physical monitor is on, switch back to Extend."""
+    Safety: only if a physical monitor stays on. If the virtual monitor is the main
+    display, a physical one becomes the main display first. If afterwards no physical
+    monitor is on, switch back to Extend."""
     monitors_fn = monitors_fn or list_monitors
     detach_fn = detach_fn or _detach
     extend_fn = extend_fn or extend_desktop
+    primary_fn = primary_fn or set_primary
     mons = monitors_fn()
     m = next((x for x in mons if x.device == device), None)
     if m is None:
         return True, 'already off'
     if not m.virtual:
         return False, 'not a virtual display'
-    if m.primary:
-        return False, 'it is the main display, not turning it off'
-    if not any(x.device != device and not x.virtual for x in mons):
+    physical = [x for x in mons if x.device != device and not x.virtual]
+    if not physical:
         return False, 'no physical display would be left'
+    if m.primary:
+        ok, msg = primary_fn(physical[0].device)
+        if not ok:
+            return False, f'it is the main display and the main display could not be moved ({msg})'
+        mons = monitors_fn()
+        m = next((x for x in mons if x.device == device), None)
+        if m is None:
+            return True, 'off'
     rc = detach_fn(device)
     if rc != w.DISP_CHANGE_SUCCESSFUL:
         return False, f'Windows refused: {w.DISP_CHANGE_MESSAGES.get(rc, rc)}'
@@ -181,3 +242,56 @@ def set_resolution(device, width, height):
     if rc == w.DISP_CHANGE_SUCCESSFUL:
         return True, f'Resolution set to {width}×{height}'
     return False, f'Windows did not apply {width}×{height}: {w.DISP_CHANGE_MESSAGES.get(rc, rc)}'
+
+
+# --------------------------------------------------------------------------
+# Power of the virtual display device.
+#
+# The Virtual Display Driver is a monitor that is always plugged in. When it is only
+# detached, Windows can attach it again by itself, e.g. when a different physical
+# monitor or a projector is connected (a new set of displays gets the default layout,
+# Extend). So RiftScreen switches the device itself off when it stops and on when it
+# starts. Switching a device needs administrator rights; the driver setup (vdd.ps1,
+# which runs elevated) creates two scheduled tasks that do only that, and lets any
+# signed-in user run them, so RiftScreen needs no UAC prompt.
+TASK_ON = 'RiftScreen Virtual Display On'
+TASK_OFF = 'RiftScreen Virtual Display Off'
+_managed = {'value': None, 'at': 0.0}
+
+
+def _schtasks(*args, timeout=15):
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    exe = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'schtasks.exe')
+    try:
+        return subprocess.run([exe, *args], capture_output=True, timeout=timeout, creationflags=flags).returncode
+    except (OSError, subprocess.SubprocessError):
+        return -1
+
+
+def power_managed(max_age=10.0):
+    """True when the on/off tasks exist (checked at most every max_age seconds)."""
+    now = time.monotonic()
+    if _managed['value'] is None or now - _managed['at'] > max_age:
+        _managed['value'] = (_schtasks('/query', '/tn', TASK_ON) == 0
+                             and _schtasks('/query', '/tn', TASK_OFF) == 0)
+        _managed['at'] = now
+    return _managed['value']
+
+
+def set_device_power(on, wait=12.0, devices_fn=None, run_fn=None, sleep=time.sleep):
+    """Switch the virtual display device on or off and wait until Windows shows the change.
+    Returns (ok, message)."""
+    devices_fn = devices_fn or virtual_display_devices
+    run_fn = run_fn or (lambda name: _schtasks('/run', '/tn', name))
+    present = bool(devices_fn())
+    if present == on:
+        return True, 'already on' if on else 'already off'
+    rc = run_fn(TASK_ON if on else TASK_OFF)
+    if rc != 0:
+        return False, f'the scheduled task did not start (code {rc})'
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        sleep(0.25)
+        if bool(devices_fn()) == on:
+            return True, 'on' if on else 'off'
+    return False, 'Windows did not apply the change in time'

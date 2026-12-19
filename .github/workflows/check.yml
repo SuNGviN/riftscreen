@@ -24,3 +24,5 @@ jobs:
           git diff --exit-code -- server/web/static/i18n.js || (echo "Run python tools/build_i18n.py and commit server/web/static/i18n.js" && exit 1)
       - name: Smoke test
         run: python tools/smoke_test.py
+      - name: Display logic tests
+        run: python tools/test_display_logic.py

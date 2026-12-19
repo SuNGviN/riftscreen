@@ -1,3 +1,6 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 """Quick end-to-end check that works on any OS (demo mode, no window):
 starts the program, waits for the server, checks the window API and the client page, then closes it.
 

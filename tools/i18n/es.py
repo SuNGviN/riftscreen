@@ -1,3 +1,6 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 NAME = 'Español'
 T = {
     'sub': 'Una segunda pantalla a través de tu red local',
@@ -44,6 +47,7 @@ T = {
     'vdDemo': 'Modo demo: se muestra una imagen de prueba en lugar de la pantalla.',
     'vdWinOnly': 'Solo funciona en Windows.',
     'vdReadErr': 'No se pudieron leer las pantallas: {detail}',
+    'vdStandby': 'La pantalla virtual está apagada mientras el servidor está detenido; RiftScreen la enciende al iniciar el servidor.',
     'on': 'Encender',
     'off': 'Apagar',
     'driver': 'Controlador…',
@@ -63,6 +67,9 @@ T = {
     'firewall': 'Cortafuegos…',
     'folder': 'Carpeta del programa',
     'version': 'versión {v}',
+    'legal': '© {year} {author} · software libre con licencia MIT, sin ninguna garantía',
+    'legalSource': 'Código fuente',
+    'legalLicense': 'Licencia',
     'lang': 'Idioma',
     'minimize': 'Minimizar',
     'close': 'Cerrar',
@@ -91,6 +98,12 @@ T = {
     'ev_vd_already_off': 'La pantalla virtual ya está apagada',
     'ev_driver_start': 'Instalando el controlador de pantalla virtual… (Windows pedirá permisos de administrador)',
     'ev_driver_ok': 'El controlador de pantalla virtual está instalado',
+    'ev_vd_power_on': 'Se encendió la pantalla virtual.',
+    'ev_vd_power_off': 'Se apagó la pantalla virtual: solo quedan tus pantallas reales.',
+    'ev_vd_power_fail': 'No se pudo encender la pantalla virtual: {detail}',
+    'ev_vd_power_off_fail': 'No se pudo apagar la pantalla virtual: {detail}. A mano: Administrador de dispositivos → Adaptadores de pantalla → Virtual Display Driver → Deshabilitar dispositivo.',
+    'ev_vd_tasks_missing': 'Pulsa «Controlador…» una vez (Windows pedirá permisos de administrador) para que RiftScreen pueda quitar del todo la pantalla virtual al cerrarse.',
+    'ev_old_instance': 'Un RiftScreen anterior se había colgado y se cerró.',
     'ev_url_copied': 'Dirección copiada: {url}',
     'ev_pin_changed': 'PIN cambiado',
     'ev_video_on': 'Vídeo fluido activado',

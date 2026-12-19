@@ -120,4 +120,10 @@ driver\vdd_config.bat                                        (показать �
 
 ## Лицензия
 
-RiftScreen распространяется по [лицензии MIT](LICENSE). В релизных сборках есть также Virtual Display Driver (MIT), nefcon (MIT), шрифты (OFL 1.1) и FFmpeg с x264/x265 внутри PyAV (LGPL/GPL) — подробности в [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Copyright © 2026 SuNGviN (https://github.com/SuNGviN).
+
+RiftScreen распространяется по [лицензии MIT](LICENSE).
+
+Название **RiftScreen** и логотип лицензией не покрываются: форки и изменённые версии должны использовать другое название и иконку.
+
+В релизных сборках есть также Virtual Display Driver (MIT), nefcon (MIT), шрифты (OFL 1.1) и FFmpeg с x264/x265 внутри PyAV (LGPL/GPL) — подробности в [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

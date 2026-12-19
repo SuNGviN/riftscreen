@@ -1,3 +1,6 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 """Mouse/keyboard injection with SendInput (Windows)."""
 from ctypes import sizeof
 

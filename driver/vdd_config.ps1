@@ -1,4 +1,7 @@
-﻿<#
+﻿# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
+<#
 .SYNOPSIS
   Virtual Display Driver settings: modes (resolutions), number of virtual displays, restart.
 

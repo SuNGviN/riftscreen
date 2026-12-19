@@ -1,3 +1,6 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 """Screen capture: GDI grabber for Windows, a test-pattern source for demo mode,
 and a background worker that follows the chosen monitor and publishes frames."""
 import ctypes
@@ -166,6 +169,8 @@ class WindowsProvider:
         devices = self._monitors.virtual_display_devices()
         off = [d for d, attached, _ in devices if not attached]
         if not devices or not off:
+            if devices:
+                self.keep_physical_primary()
             return []
         ok, msg = self._monitors.extend_desktop()
         if not ok:
@@ -177,10 +182,26 @@ class WindowsProvider:
             if any(d in attached for d in off):
                 break
         attached = {m.device for m in self.list_monitors()}
+        self.keep_physical_primary()
         return [d for d in off if d in attached]
+
+    def keep_physical_primary(self):
+        try:
+            changed, msg = self._monitors.ensure_physical_primary()
+            if changed:
+                log.info('the virtual display had become the main display — moved it back (%s)', msg)
+        except Exception:
+            log.exception('could not check the main display')
 
     def detach_virtual(self, device):
         return self._monitors.detach_virtual(device)
+
+    def power_managed(self):
+        return self._monitors.power_managed()
+
+    def power_virtual(self, on, wait=12.0):
+        """Switch the virtual display device on/off (see monitors.set_device_power)."""
+        return self._monitors.set_device_power(on, wait=wait)
 
 
 # --------------------------------------------------------------------------
@@ -334,6 +355,12 @@ class DemoProvider:
         return []
 
     def detach_virtual(self, device):
+        return True, 'demo'
+
+    def power_managed(self):
+        return False
+
+    def power_virtual(self, on, wait=12.0):
         return True, 'demo'
 
 

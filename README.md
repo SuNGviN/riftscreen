@@ -120,4 +120,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-RiftScreen is under the [MIT license](LICENSE). The release builds also contain the Virtual Display Driver (MIT), nefcon (MIT), the fonts (OFL 1.1) and FFmpeg with x264/x265 inside PyAV (LGPL/GPL) — see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Copyright © 2026 SuNGviN (https://github.com/SuNGviN).
+
+RiftScreen is under the [MIT license](LICENSE).
+
+The name **RiftScreen** and its logo are not covered by the license: forks and modified versions must use a different name and icon.
+
+The release builds also contain the Virtual Display Driver (MIT), nefcon (MIT), the fonts (OFL 1.1) and FFmpeg with x264/x265 inside PyAV (LGPL/GPL) — see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

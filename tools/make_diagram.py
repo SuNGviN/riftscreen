@@ -1,3 +1,6 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 """Draws docs/architecture-<lang>.svg (the README diagram). python tools/make_diagram.py"""
 from pathlib import Path
 from xml.sax.saxutils import escape as e

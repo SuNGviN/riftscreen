@@ -1,3 +1,6 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 """RiftScreen — the program window.
 
     RiftScreen.exe            (portable build)
@@ -10,8 +13,10 @@ WebView2 window (pywebview). Without pywebview it opens in Edge's app mode.
 Settings, PIN and the HTTPS certificate live in the data folder next to the program.
 """
 import collections
+import ctypes
 import json
 import logging
+import logging.handlers
 import os
 import secrets
 import shutil
@@ -19,6 +24,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 import webbrowser
 from pathlib import Path
 
@@ -30,6 +36,8 @@ DEMO = '--demo' in sys.argv
 FORCE_BROWSER = '--browser' in sys.argv
 NO_WINDOW = '--no-window' in sys.argv       # tests: only the control server
 log = logging.getLogger('riftscreen.app')
+file_log = logging.getLogger('riftscreen.events')   # only the log file listens to it
+file_log.propagate = False
 
 DEFAULTS = {
     'port': 8765, 'https_port': 8766, 'pin': '', 'video': True, 'allow_input': True,
@@ -97,6 +105,8 @@ class LogBook(logging.Handler):
         self.mutex = threading.Lock()   # not "lock": logging.Handler uses that name
 
     def add(self, key, text, params=None, level='info'):
+        if key:                         # keyed lines are not logging records: write them to the file too
+            file_log.log(logging.WARNING if level == 'warn' else logging.INFO, '%s', text)
         with self.mutex:
             self.lines.append({'id': self.next_id, 't': time.strftime('%H:%M'), 'k': key,
                                'p': params or {}, 'text': text, 'lv': level})
@@ -232,7 +242,11 @@ class App:
         if win32.IS_WINDOWS and not DEMO:
             import monitors
             self.mon_api = monitors
+        self.vd_on_asked = 0.0           # when RiftScreen itself last switched the display on
         self.vd = self._read_vd()
+        if self.vd.get('state') == 'ok' and self.mon_api is not None and not self.mon_api.power_managed():
+            self.book.add('ev_vd_tasks_missing', 'Press “Driver…” once (Windows will ask for administrator '
+                          'rights) so that RiftScreen can remove the virtual display completely when it closes.')
         threading.Thread(target=self._vd_loop, name='vd', daemon=True).start()
 
     # ---- helpers ------------------------------------------------------------
@@ -280,7 +294,12 @@ class App:
         except Exception as exc:
             return {'state': 'err', 'detail': str(exc), 'devices': []}
         if not devices:
-            return {'state': 'nodriver', 'devices': []}
+            managed = False
+            try:
+                managed = self.mon_api.power_managed()
+            except Exception:
+                pass
+            return {'state': 'standby' if managed else 'nodriver', 'devices': []}
         out = []
         for device, attached, _primary in devices:
             m = mons.get(device)
@@ -294,9 +313,17 @@ class App:
             time.sleep(2.0)
             before = self.vd.get('state')
             self.vd = self._read_vd()
-            if before == 'nodriver' and self.vd.get('state') == 'ok':
+            now = self.vd.get('state')
+            if (before in ('nodriver', 'standby') and now == 'ok' and self.live_runner() is None
+                    and time.monotonic() - self.vd_on_asked > 30 and self.settings['auto_display']
+                    and self.mon_api.power_managed()):
+                # it appeared by itself (e.g. right after the driver install) while RiftScreen
+                # is not serving: no virtual monitor until the server starts
+                self._in_thread(lambda: self.mon_api.set_device_power(False))
+            if before == 'nodriver' and now in ('ok', 'standby'):
                 self.book.add('ev_driver_ok', 'The virtual display driver is installed')
-                if self.settings['auto_display'] and not any(d['on'] for d in self.vd['devices']):
+                if (self.settings['auto_display'] and self.live_server() is not None
+                        and not any(d['on'] for d in self.vd['devices'])):
                     self._in_thread(self._vd_on)    # like Win+P -> Extend
 
     # ---- server life ----------------------------------------------------------
@@ -305,6 +332,7 @@ class App:
             if self.live_runner() is not None or self.closing:
                 return
             keys = {m.device for m in self.current_monitors()}
+            self.vd_on_asked = time.monotonic()
             self.runner = ServerRunner(self, keys)
             self.phase = 'starting'
             self.runner.start()
@@ -371,7 +399,9 @@ class App:
         if not self.stop_server(detach=self.settings['auto_display']):
             self.finish_close()
         else:
-            threading.Timer(12.0, self.finish_close).start()    # safety net
+            t = threading.Timer(12.0, self.finish_close)        # safety net
+            t.daemon = True
+            t.start()
 
     def finish_close(self):
         if self.closed.is_set():
@@ -426,7 +456,7 @@ class App:
         with self.lock:
             dialogs = list(self.dialogs)
         return {
-            'version': self.version, 'demo': DEMO, 'frameless': self.frameless,
+            'version': self.version, 'demo': DEMO, 'frameless': self.frameless, 'instance': os.getpid(),
             'lang': s['lang'], 'phase': self.phase, 'closing': self.closing,
             'settings': {k: s[k] for k in ('video', 'allow_input', 'auto_display', 'autostart',
                                            'fps', 'port', 'monitor', 'pin')},
@@ -487,6 +517,11 @@ class App:
                 self.window.minimize()
         elif a == 'close':
             self.request_close()
+        elif a == 'show':
+            w = self.window
+            if w is not None:
+                for name in ('restore', 'show'):
+                    with_suppress(getattr(w, name, lambda: None))
         else:
             raise ValueError(a)
 
@@ -512,8 +547,17 @@ class App:
     def _vd_on(self):
         if self.mon_api is None:
             return
+        if not self.mon_api.virtual_display_devices() and self.mon_api.power_managed():
+            self.vd_on_asked = time.monotonic()
+            ok, msg = self.mon_api.set_device_power(True)
+            if not ok:
+                self.book.add('ev_vd_power_fail', f'Could not switch the virtual display on: {msg}',
+                              {'detail': msg}, 'warn')
+                return
         ok, msg = self.mon_api.extend_desktop()
         if ok:
+            time.sleep(0.5)
+            with_suppress(self.mon_api.ensure_physical_primary)
             self.book.add('ev_vd_on_ok', 'Virtual display is on (Win+P → Extend)')
         else:
             self.book.add('ev_vd_on_fail', f'Could not turn the virtual display on: {msg}', {'detail': msg}, 'warn')
@@ -534,6 +578,28 @@ class App:
                                   {'name': name, 'detail': msg}, 'warn')
         if not done:
             self.book.add('ev_vd_already_off', 'The virtual display is already off')
+        if self.mon_api.power_managed():
+            ok, msg = self.mon_api.set_device_power(False)
+            if not ok:
+                self.book.add('ev_vd_power_off_fail', f'Could not switch the virtual display off: {msg}',
+                              {'detail': msg}, 'warn')
+
+    def shutdown_displays(self):
+        """Last step before the process ends: no virtual monitor may stay in Windows
+        (otherwise it can come back on its own when another monitor or a projector is
+        connected). Safe to call when everything is already off."""
+        if self.mon_api is None or not self.settings['auto_display']:
+            return
+        try:
+            for device, attached, _ in self.mon_api.virtual_display_devices():
+                if attached:
+                    ok, msg = self.mon_api.detach_virtual(device)
+                    log.info('closing: detach %s: %s', device, msg)
+            if self.mon_api.power_managed():
+                ok, msg = self.mon_api.set_device_power(False, wait=6.0)
+                log.info('closing: switch the virtual display off: %s', msg)
+        except Exception:
+            log.exception('closing: could not turn the virtual display off')
 
     def _set(self, key, value):
         s = self.settings
@@ -820,13 +886,117 @@ def with_suppress(fn):
         pass
 
 
+def setup_log_file(data_dir):
+    """riftscreen.log (+ .1) next to the settings: what happened when something goes wrong."""
+    try:
+        h = logging.handlers.RotatingFileHandler(data_dir / 'riftscreen.log', maxBytes=1_000_000,
+                                                 backupCount=1, encoding='utf-8')
+    except OSError:
+        return
+    h.setLevel(logging.INFO)
+    h.setFormatter(logging.Formatter('%(asctime)s %(levelname).1s %(name)s: %(message)s'))
+    logging.getLogger().addHandler(h)
+    file_log.addHandler(h)
+
+
+_instance_mutex = None
+INSTANCE_FILE = 'instance.json'
+
+
+def _process_image(handle):
+    buf = ctypes.create_unicode_buffer(1024)
+    size = win32.DWORD(len(buf))
+    if win32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+        return buf.value
+    return ''
+
+
+def end_process(pid, timeout_ms=4000):
+    """End another RiftScreen process (same program file only). Returns True if it is gone."""
+    access = win32.PROCESS_TERMINATE | win32.PROCESS_QUERY_LIMITED_INFORMATION | win32.SYNCHRONIZE
+    h = win32.OpenProcess(access, False, int(pid))
+    if not h:
+        return True                       # already gone (or not ours to end)
+    try:
+        image = _process_image(h)
+        if os.path.basename(image).lower() != os.path.basename(sys.executable).lower():
+            log.info('process %s is %r, not RiftScreen: left alone', pid, image)
+            return False
+        win32.TerminateProcess(h, 1)
+        return win32.WaitForSingleObject(h, timeout_ms) == 0
+    finally:
+        win32.CloseHandle(h)
+
+
+def claim_instance(data_dir, book):
+    """One RiftScreen at a time. Returns False when another copy runs normally (its window
+    is brought to the front). A copy that is stuck (its window is gone, but the process
+    still holds the ports) is ended."""
+    global _instance_mutex
+    if not win32.IS_WINDOWS:
+        return True
+    _instance_mutex = win32.CreateMutexW(None, False, 'Local\\RiftScreen.Instance')
+    if ctypes.get_last_error() != win32.ERROR_ALREADY_EXISTS:
+        return True
+    try:
+        info = json.loads((data_dir / INSTANCE_FILE).read_text('utf-8'))
+        pid, port, token = int(info['pid']), int(info['port']), str(info['token'])
+    except (OSError, ValueError, KeyError, TypeError):
+        log.info('another RiftScreen seems to run, but its details are unknown')
+        return True
+    base = f'http://127.0.0.1:{port}/api'
+    alive = False
+    try:
+        req = urllib.request.Request(f'{base}/state?since=999999999', headers={'X-RS-Token': token})
+        with urllib.request.urlopen(req, timeout=2.5) as r:
+            st = json.loads(r.read().decode('utf-8'))
+        alive = st.get('instance') == pid and not st.get('closing')
+    except Exception:
+        pass
+    if alive:
+        try:
+            req = urllib.request.Request(f'{base}/do', data=json.dumps({'a': 'show'}).encode(),
+                                         headers={'X-RS-Token': token, 'Content-Type': 'application/json'})
+            urllib.request.urlopen(req, timeout=2.5).close()
+        except Exception:
+            pass
+        log.info('RiftScreen is already running (process %s): showed its window', pid)
+        return False
+    if end_process(pid):
+        book.add('ev_old_instance', 'An earlier RiftScreen was stuck and has been closed.')
+        time.sleep(0.5)                   # let Windows free its ports
+    return True
+
+
+def write_instance_file(data_dir, control):
+    try:
+        (data_dir / INSTANCE_FILE).write_text(json.dumps(
+            {'pid': os.getpid(), 'port': control.port, 'token': control.token}), 'utf-8')
+    except OSError:
+        pass
+
+
+def remove_instance_file(data_dir):
+    try:
+        info = json.loads((data_dir / INSTANCE_FILE).read_text('utf-8'))
+        if info.get('pid') == os.getpid():
+            (data_dir / INSTANCE_FILE).unlink()
+    except (OSError, ValueError):
+        pass
+
+
 def main():
     win32.set_dpi_awareness()           # before any window or screen call
     data_dir = portable_data_dir()
+    setup_log_file(data_dir)
     book_app = App(data_dir)
     root = logging.getLogger()
     root.setLevel(logging.INFO)
     root.addHandler(book_app.book)
+    file_log.info('---- RiftScreen %s, process %s', book_app.version, os.getpid())
+    if not claim_instance(data_dir, book_app.book):
+        logging.shutdown()
+        os._exit(0)
     if not FROZEN:
         console = logging.StreamHandler()
         console.setFormatter(logging.Formatter('%(asctime)s %(message)s', '%H:%M:%S'))
@@ -847,6 +1017,7 @@ def main():
     control.ready.wait(10)
     if control.port is None:
         raise SystemExit(f'Could not start the window server: {control.error}')
+    write_instance_file(data_dir, control)
     if app.settings['autostart']:
         threading.Timer(0.3, app.start_server).start()
 
@@ -881,7 +1052,15 @@ def main():
         r = app.runner
         if r is not None:
             r.join(12)
+            if r.is_alive():
+                log.warning('the server did not stop in time — closing anyway')
         app.closed.set()
+        app.shutdown_displays()
+        remove_instance_file(data_dir)
+        file_log.info('---- RiftScreen closed')
+        logging.shutdown()
+        # end the process for sure: a stuck worker thread must never keep the ports busy
+        os._exit(0)
 
 
 if __name__ == '__main__':

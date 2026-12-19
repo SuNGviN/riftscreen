@@ -1,3 +1,6 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 """Dirty-tile JPEG encoder and the binary frame format.
 
 Frame message (little-endian):

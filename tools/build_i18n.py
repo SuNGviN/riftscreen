@@ -1,3 +1,6 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 """Builds server/web/static/i18n.js from tools/i18n/*.py and checks keys and {placeholders}."""
 import importlib.util, json, re, sys
 from pathlib import Path

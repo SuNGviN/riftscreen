@@ -41,6 +41,8 @@
   .log::-webkit-scrollbar { width: 10px; }
   .log::-webkit-scrollbar-thumb { background: #b08a5a; border-radius: 5px; border: 2px solid #e8d3b0; }
   .footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .legal { margin-top: 8px; text-align: right; font: 13px/1.4 'Alegreya', Georgia, serif; color: #c9ab78; }
+  .legal a { color: #e6c870; text-decoration: underline; text-underline-offset: 2px; }
   .version { margin-left: auto; font: 600 15px/1 'Cormorant SC', Georgia, serif; letter-spacing: .08em; color: #d9b866; }
   .toast { bottom: 26px; }
 </style>
@@ -150,6 +152,7 @@
       <button class="btn" id="folderBtn" data-t="folder"></button>
       <span class="version" id="version"></span>
     </div>
+    <div class="legal"><span id="legal"></span> · <a href="#" id="srcLink" data-t="legalSource"></a> · <a href="#" id="licLink" data-t="legalLicense"></a></div>
   </div>
   </div>
 </div>
@@ -267,7 +270,8 @@ function render(s, force) {
   const vd = s.vd || {};
   const anyOn = (vd.devices || []).some(d => d.on);
   $('st2').textContent = running ? T('devicesN', { n: s.sessions.length })
-    : vd.state === 'nodriver' ? T('sumNoDriver') : vd.state === 'ok' ? T(anyOn ? 'sumVdOn' : 'sumVdOff') : '';
+    : vd.state === 'nodriver' ? T('sumNoDriver') : vd.state === 'standby' ? T('sumVdOff')
+    : vd.state === 'ok' ? T(anyOn ? 'sumVdOn' : 'sumVdOff') : '';
   const tb = $('toggleBtn');
   const stopping = s.phase === 'stopping' || s.closing;
   tb.textContent = T(s.phase === 'stopped' ? 'start' : 'stop');
@@ -323,6 +327,7 @@ function render(s, force) {
   else if (vd.state === 'winonly') vdText = T('vdWinOnly');
   else if (vd.state === 'err') vdText = T('vdReadErr', { detail: vd.detail || '' });
   else if (vd.state === 'nodriver') vdText = T('vdNoDriver');
+  else if (vd.state === 'standby') vdText = T('vdStandby');
   else if (vd.state === 'ok') {
     vdText = vd.devices.map(d => d.on
       ? T('vdOn', { name: d.name, res: d.w + '×' + d.h }) + (d.primary ? ' — ' + T('vdMainWarn') : '')
@@ -332,7 +337,7 @@ function render(s, force) {
   $('vdText').textContent = vdText;
   $('vdGem').className = gem;
   const devs = vd.devices || [];
-  $('vdOn').disabled = !(vd.state === 'ok' && devs.some(d => !d.on));
+  $('vdOn').disabled = !(vd.state === 'standby' || (vd.state === 'ok' && devs.some(d => !d.on)));
   $('vdOff').disabled = !(vd.state === 'ok' && anyOn);
   $('drvBtn').disabled = vd.state === 'demo' || vd.state === 'winonly';
   setOptions($('mon'), [['auto', T('optAuto')]].concat(s.monitors.map(m => [m.device, `${m.name} — ${m.w}×${m.h} (${kindName(m)})`])), st.monitor);
@@ -346,6 +351,7 @@ function render(s, force) {
   if (document.activeElement !== $('port')) $('port').value = String(st.port);
   $('fwBtn').disabled = $('folderBtn').disabled = !s.canOpen;
   $('version').textContent = T('version', { v: s.version.replace(/\.0$/, '') });
+  $('legal').textContent = T('legal', { year: '2026', author: 'SuNGviN' });
 
   // messages from the program
   for (const d of s.dialogs) {
@@ -417,6 +423,8 @@ $('copyBtn').addEventListener('click', async () => {
   toast(T('copied'));
 });
 $('openBtn').addEventListener('click', () => act('open', { url: fullUrl($('addr').value) }));
+$('srcLink').addEventListener('click', e => { e.preventDefault(); act('open', { url: 'https://github.com/SuNGviN/riftscreen' }); });
+$('licLink').addEventListener('click', e => { e.preventDefault(); act('open', { url: 'https://github.com/SuNGviN/riftscreen/blob/main/LICENSE' }); });
 $('vdOn').addEventListener('click', () => act('vd_on'));
 $('vdOff').addEventListener('click', () => act('vd_off'));
 $('drvBtn').addEventListener('click', () => act('driver'));

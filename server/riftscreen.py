@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 """RiftScreen server: streams a (virtual) monitor of this Windows PC to a browser
 on another device in the local network and injects that device's touch, mouse
 and keyboard input back.
@@ -30,7 +33,7 @@ import video
 from capture import CaptureWorker, DemoProvider, WindowsProvider, resolve_target
 from encoder import TileEncoder, motion_fraction, pack_frame
 
-VERSION = '1.0.0'
+VERSION = '1.1.0'
 REFINE_DELAY = 0.4      # seconds of quiet before blurry regions are re-sent sharp
 VIDEO_IDLE = 0.5        # seconds of a still screen before leaving H.264 mode
 MAX_INFLIGHT = 2        # JPEG updates sent but not yet drawn by the client
@@ -845,6 +848,16 @@ def prepare(args, provider, pin=None):
     turned_on = []
     if not args.keep_display:
         try:
+            if provider.power_managed():
+                ok, msg = provider.power_virtual(True)
+                if ok and msg == 'on':
+                    notes.append(('vd_power_on', 'The virtual display was switched on.', {}))
+                elif not ok:
+                    notes.append(('vd_power_fail', f'Could not switch the virtual display on: {msg}',
+                                  {'detail': msg}))
+        except Exception:
+            log.exception('switching the virtual display on failed')
+        try:
             turned_on = provider.ensure_extended()
         except Exception:
             log.exception('auto-extend failed')
@@ -903,6 +916,21 @@ def run_blocking(server, ssl_ctx, console=True):
         server.pool.shutdown(wait=True)
 
 
+def power_off_messages(provider):
+    """Switch the virtual display device off, so that no virtual monitor is left in Windows
+    while RiftScreen is not serving (another monitor or a projector can then be connected
+    safely). Returns messages as (key, text, params)."""
+    try:
+        if not provider.power_managed():
+            return []
+        ok, msg = provider.power_virtual(False)
+    except Exception as exc:
+        ok, msg = False, str(exc)
+    if ok:
+        return [] if msg == 'already off' else [('vd_power_off', 'The virtual display was switched off.', {})]
+    return [('vd_power_off_fail', f'Could not switch the virtual display off: {msg}', {'detail': msg})]
+
+
 def finalize(args, provider, server, detach=True):
     """After serving: turn off the virtual displays we showed.
     Returns messages as (key, text, params)."""
@@ -921,6 +949,7 @@ def finalize(args, provider, server, detach=True):
                 messages.append(('vd_off_fail', f'Virtual display {name} was not turned off ({msg}). '
                                  'You can do it by hand: Win+P → PC screen only.',
                                  {'name': name, 'detail': msg}))
+        messages += power_off_messages(provider)
     server.stopped.set()
     return messages
 

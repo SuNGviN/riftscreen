@@ -1,4 +1,7 @@
-﻿# Builds RiftScreen for release:
+﻿# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
+# Builds RiftScreen for release:
 #   dist\RiftScreen\                      the program folder (portable)
 #   dist\RiftScreen-<ver>-portable.zip    that folder packed
 #   dist\RiftScreen-<ver>-setup.exe       the installer (when Inno Setup 6 is installed)

@@ -1,3 +1,6 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 """Minimal ctypes bindings for the WinAPI calls RiftScreen needs.
 
 Structures are declared with fixed-width types (not ctypes.wintypes), so their
@@ -39,6 +42,12 @@ ENUM_CURRENT_SETTINGS = 0xFFFFFFFF
 DM_PELSWIDTH = 0x00080000
 DM_PELSHEIGHT = 0x00100000
 CDS_UPDATEREGISTRY = 0x00000001
+CDS_SET_PRIMARY = 0x00000010
+DISP_CHANGE_FAILED = -1
+ERROR_ALREADY_EXISTS = 183
+PROCESS_TERMINATE = 0x0001
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+SYNCHRONIZE = 0x00100000
 DISP_CHANGE_SUCCESSFUL = 0
 DISP_CHANGE_MESSAGES = {
     1: 'restart needed',
@@ -215,6 +224,15 @@ if IS_WINDOWS:
     SetProcessDpiAwarenessContext = _bind(user32, 'SetProcessDpiAwarenessContext',
                                           BOOL, HANDLE, optional=True)
     SetProcessDPIAware = _bind(user32, 'SetProcessDPIAware', BOOL, optional=True)
+
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    CreateMutexW = _bind(kernel32, 'CreateMutexW', HANDLE, c_void_p, BOOL, LPCWSTR)
+    OpenProcess = _bind(kernel32, 'OpenProcess', HANDLE, DWORD, BOOL, DWORD)
+    TerminateProcess = _bind(kernel32, 'TerminateProcess', BOOL, HANDLE, UINT)
+    WaitForSingleObject = _bind(kernel32, 'WaitForSingleObject', DWORD, HANDLE, DWORD)
+    CloseHandle = _bind(kernel32, 'CloseHandle', BOOL, HANDLE)
+    QueryFullProcessImageNameW = _bind(kernel32, 'QueryFullProcessImageNameW', BOOL,
+                                       HANDLE, DWORD, ctypes.c_wchar_p, POINTER(DWORD))
 
     CreateCompatibleDC = _bind(gdi32, 'CreateCompatibleDC', HANDLE, HANDLE)
     CreateDIBSection = _bind(gdi32, 'CreateDIBSection', HANDLE, HANDLE,

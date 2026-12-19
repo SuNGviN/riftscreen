@@ -1,8 +1,16 @@
-﻿# RiftScreen — Virtual Display Driver helper.
+﻿# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
+# RiftScreen — Virtual Display Driver helper.
 #
 #   vdd.ps1 install   [-Quiet]   install the driver without extra windows (asks for admin rights)
 #   vdd.ps1 uninstall [-Quiet]   remove the virtual display device and the driver package
 #   vdd.ps1 status               show whether the driver is installed
+#
+# install also creates two scheduled tasks, "RiftScreen Virtual Display On/Off", that only
+# enable/disable the virtual display device. RiftScreen runs them (no UAC prompt) so that the
+# virtual monitor exists only while RiftScreen serves: otherwise Windows can attach it again
+# by itself when another monitor or a projector is connected.
 #
 # The driver is the open-source Virtual Display Driver (MIT) by VirtualDrivers:
 # https://github.com/VirtualDrivers/Virtual-Display-Driver
@@ -27,8 +35,69 @@ function Finish($code) {
 }
 function Get-VddDevice([switch]$All) {
     Get-PnpDevice -Class Display -PresentOnly:(-not $All) -ErrorAction SilentlyContinue |
-        Where-Object { $_.InstanceId -match 'MttVDD' -or $_.FriendlyName -match 'Virtual Display Driver' }
+        Where-Object { $_.HardwareID -contains $HardwareId -or $_.InstanceId -match 'MttVDD' -or $_.FriendlyName -match 'Virtual Display Driver' }
 }
+$TaskOn  = 'RiftScreen Virtual Display On'
+$TaskOff = 'RiftScreen Virtual Display Off'
+
+function New-PowerTaskXml([bool]$On) {
+    $verb = if ($On) { 'Enable' } else { 'Disable' }
+    # Runs as SYSTEM, a fixed command only (no script file that a user could change).
+    $cmd = "Get-PnpDevice -Class Display -ErrorAction SilentlyContinue | Where-Object { `$_.HardwareID -contains 'Root\MttVDD' -or `$_.InstanceId -match 'MttVDD' -or `$_.FriendlyName -match 'Virtual Display Driver' } | $verb-PnpDevice -Confirm:`$false"
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
+    $what = if ($On) { 'on' } else { 'off' }
+    return @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Author>RiftScreen</Author>
+    <Description>RiftScreen: switch the virtual display device $what (started by RiftScreen).</Description>
+    <SecurityDescriptor>D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;AU)</SecurityDescriptor>
+  </RegistrationInfo>
+  <Principals>
+    <Principal id="System">
+      <UserId>S-1-5-18</UserId>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>Queue</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <ExecutionTimeLimit>PT2M</ExecutionTimeLimit>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context="System">
+    <Exec>
+      <Command>powershell.exe</Command>
+      <Arguments>-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand $enc</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+"@
+}
+
+function Install-PowerTasks {
+    Say 'Scheduled tasks that switch the virtual display on/off for RiftScreen'
+    $svc = New-Object -ComObject Schedule.Service
+    $svc.Connect()
+    $root = $svc.GetFolder('\')
+    foreach ($t in @(@{ Name = $TaskOn; On = $true }, @{ Name = $TaskOff; On = $false })) {
+        # 6 = create or update; 5 = run as the service account given in the XML (SYSTEM)
+        $task = $root.RegisterTask($t.Name, (New-PowerTaskXml $t.On), 6, 'SYSTEM', $null, 5)
+        # any signed-in user may read and start these two tasks (but not change them)
+        $task.SetSecurityDescriptor('D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;AU)', 0)
+    }
+}
+
+function Remove-PowerTasks {
+    foreach ($name in @($TaskOn, $TaskOff)) {
+        schtasks.exe /delete /tn $name /f 2>$null | Out-Null
+    }
+}
+
 function Test-Admin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
     (New-Object Security.Principal.WindowsPrincipal $id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -87,7 +156,11 @@ function Install-VcRedist {
 
 if ($Action -eq 'install') {
     try {
-        if (Get-VddDevice) { Say 'Virtual Display Driver is already installed.' Green; Finish 0 }
+        if (Get-VddDevice) {
+            Install-PowerTasks
+            Say 'Virtual Display Driver is already installed. RiftScreen can now switch it on and off by itself.' Green
+            Finish 0
+        }
         Install-VcRedist
         $f = Find-DriverFiles
 
@@ -107,6 +180,8 @@ if ($Action -eq 'install') {
         $settings = Join-Path $SettingsDir 'vdd_settings.xml'
         if (-not (Test-Path $settings)) { Copy-Item (Join-Path (Split-Path $f.Inf) 'vdd_settings.xml') $settings }
 
+        Install-PowerTasks
+
         Say '[4/4] Installing the driver'
         Push-Location (Split-Path $f.Inf)
         & $f.Nefcon install (Split-Path $f.Inf -Leaf) $HardwareId
@@ -114,7 +189,10 @@ if ($Action -eq 'install') {
         Pop-Location
         for ($i = 0; $i -lt 20 -and -not (Get-VddDevice); $i++) { Start-Sleep -Milliseconds 500 }
         if (Get-VddDevice) {
-            Say 'Done: Virtual Display Driver is installed. RiftScreen will turn the display on by itself.' Green
+            # no virtual monitor until RiftScreen starts serving
+            Start-Sleep -Seconds 2
+            Get-VddDevice | Disable-PnpDevice -Confirm:$false -ErrorAction SilentlyContinue
+            Say 'Done: Virtual Display Driver is installed. RiftScreen switches the virtual display on while it runs.' Green
             Finish 0
         }
         Say "The device did not appear (nefcon exit code $code). Try again, or install it with Virtual Driver Control: https://github.com/VirtualDrivers/Virtual-Display-Driver/releases" Red
@@ -127,6 +205,7 @@ if ($Action -eq 'install') {
 
 if ($Action -eq 'uninstall') {
     try {
+        Remove-PowerTasks
         foreach ($d in @(Get-VddDevice -All)) {
             Say "Removing device $($d.InstanceId)"
             pnputil /remove-device "$($d.InstanceId)" | Out-Null

@@ -1,3 +1,6 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 NAME = '中文'
 T = {
     'sub': '通过局域网使用第二块屏幕',
@@ -44,6 +47,7 @@ T = {
     'vdDemo': '演示模式：显示测试图像而不是屏幕。',
     'vdWinOnly': '仅在 Windows 上可用。',
     'vdReadErr': '无法读取显示器：{detail}',
+    'vdStandby': '服务器停止时虚拟显示器处于关闭状态——服务器启动时 RiftScreen 会自动打开它。',
     'on': '开启',
     'off': '关闭',
     'driver': '驱动程序…',
@@ -63,6 +67,9 @@ T = {
     'firewall': '防火墙…',
     'folder': '程序文件夹',
     'version': '版本 {v}',
+    'legal': '© {year} {author} · 基于 MIT 许可证的自由软件，不提供任何担保',
+    'legalSource': '源代码',
+    'legalLicense': '许可证',
     'lang': '语言',
     'minimize': '最小化',
     'close': '关闭',
@@ -91,6 +98,12 @@ T = {
     'ev_vd_already_off': '虚拟显示器已经关闭',
     'ev_driver_start': '正在安装虚拟显示器驱动…（Windows 会请求管理员权限）',
     'ev_driver_ok': '虚拟显示器驱动已安装',
+    'ev_vd_power_on': '虚拟显示器已打开。',
+    'ev_vd_power_off': '虚拟显示器已关闭——只剩下真实的屏幕。',
+    'ev_vd_power_fail': '无法打开虚拟显示器：{detail}',
+    'ev_vd_power_off_fail': '无法关闭虚拟显示器：{detail}。可以手动操作：设备管理器 → 显示适配器 → Virtual Display Driver → 禁用设备。',
+    'ev_vd_tasks_missing': '请点击一次“驱动程序…”（Windows 会请求管理员权限），这样 RiftScreen 关闭时就能完全移除虚拟显示器。',
+    'ev_old_instance': '之前的 RiftScreen 卡住了，已将其关闭。',
     'ev_url_copied': '地址已复制：{url}',
     'ev_pin_changed': 'PIN 已更换',
     'ev_video_on': '流畅视频已开启',

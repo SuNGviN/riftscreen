@@ -1,3 +1,6 @@
+# RiftScreen — second screen over your local network
+# Copyright (C) 2026 SuNGviN
+# SPDX-License-Identifier: MIT
 NAME = 'Italiano'
 T = {
     'sub': 'Un secondo schermo tramite la rete locale',
@@ -44,6 +47,7 @@ T = {
     'vdDemo': 'Modalità demo: al posto dello schermo è mostrata un’immagine di prova.',
     'vdWinOnly': 'Funziona solo su Windows.',
     'vdReadErr': 'Impossibile leggere gli schermi: {detail}',
+    'vdStandby': 'Lo schermo virtuale è spento finché il server è fermo — RiftScreen lo accende all’avvio del server.',
     'on': 'Accendi',
     'off': 'Spegni',
     'driver': 'Driver…',
@@ -63,6 +67,9 @@ T = {
     'firewall': 'Firewall…',
     'folder': 'Cartella del programma',
     'version': 'versione {v}',
+    'legal': '© {year} {author} · software libero con licenza MIT, senza alcuna garanzia',
+    'legalSource': 'Codice sorgente',
+    'legalLicense': 'Licenza',
     'lang': 'Lingua',
     'minimize': 'Riduci a icona',
     'close': 'Chiudi',
@@ -91,6 +98,12 @@ T = {
     'ev_vd_already_off': 'Lo schermo virtuale è già spento',
     'ev_driver_start': 'Installazione del driver dello schermo virtuale… (Windows chiederà i diritti di amministratore)',
     'ev_driver_ok': 'Il driver dello schermo virtuale è installato',
+    'ev_vd_power_on': 'Lo schermo virtuale è stato acceso.',
+    'ev_vd_power_off': 'Lo schermo virtuale è stato spento: restano solo i tuoi schermi reali.',
+    'ev_vd_power_fail': 'Impossibile accendere lo schermo virtuale: {detail}',
+    'ev_vd_power_off_fail': 'Impossibile spegnere lo schermo virtuale: {detail}. A mano: Gestione dispositivi → Schede video → Virtual Display Driver → Disabilita dispositivo.',
+    'ev_vd_tasks_missing': 'Premi una volta «Driver…» (Windows chiederà i diritti di amministratore) così RiftScreen potrà rimuovere del tutto lo schermo virtuale alla chiusura.',
+    'ev_old_instance': 'Un RiftScreen precedente era bloccato ed è stato chiuso.',
     'ev_url_copied': 'Indirizzo copiato: {url}',
     'ev_pin_changed': 'PIN cambiato',
     'ev_video_on': 'Video fluido attivo',
