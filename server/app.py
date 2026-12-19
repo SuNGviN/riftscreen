@@ -814,7 +814,27 @@ def window_size():
     return max(720, w), max(600, h)
 
 
+def unblock_bundled_files():
+    """Files unpacked from a downloaded zip carry a "from the Internet" mark (the
+    Zone.Identifier stream). The .NET runtime that the window uses refuses to load such
+    DLLs ("Failed to resolve Python.Runtime.Loader.Initialize"), and RiftScreen would
+    fall back to an Edge window. Remove the mark from the program's own files."""
+    if not (FROZEN and win32.IS_WINDOWS):
+        return
+    count = 0
+    for pattern in ('*.dll', '*.exe', '*.pyd'):
+        for f in APP_DIR.rglob(pattern):
+            try:
+                os.remove(str(f) + ':Zone.Identifier')
+                count += 1
+            except OSError:
+                pass
+    if count:
+        log.info('removed the downloaded-file mark from %d program files', count)
+
+
 def run_webview(app, url):
+    unblock_bundled_files()
     import webview
     # only the bare title bar drags the window; its buttons stay clickable
     webview.settings['DRAG_REGION_DIRECT_TARGET_ONLY'] = True

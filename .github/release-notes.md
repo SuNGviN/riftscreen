@@ -4,6 +4,7 @@
   *Already installed RiftScreen 1.0?* Press **Driver…** once after updating (Windows asks for administrator rights) — this sets up the on/off switch.
 - If the virtual display ever becomes the main display, RiftScreen gives that role back to your real monitor; **Off** now works in that case too.
 - Closing is guaranteed: a stuck shutdown can no longer leave a hidden RiftScreen that keeps the port busy. Starting RiftScreen while an old copy is stuck closes the old copy; starting it twice brings the open window to the front.
+- The portable version no longer falls back to an Edge window when the zip was unpacked with Windows Explorer (Windows marks downloaded files, and the window library refused to load them).
 - A log file, `riftscreen.log`, is written next to the settings (`%APPDATA%\RiftScreen` for the installed version, the `data` folder for the portable one) to make problems easier to report.
 
 ## Download

@@ -45,9 +45,12 @@ Run $Python @('tools\build_i18n.py')
 if (-not $SkipDeps) {
     Step 'Python packages'
     Run $Python @('-m', 'pip', 'install', '--disable-pip-version-check', '-q', '-r', 'requirements.txt', 'pyinstaller')
-    & $Python -m pip install --disable-pip-version-check -q 'pywebview>=5'
-    if ($LASTEXITCODE -ne 0) { Write-Warning 'pywebview did not install: the window will open in Edge instead of WebView2.' }
+    # the program's own window (WebView2); without it RiftScreen would open in an Edge window
+    Run $Python @('-m', 'pip', 'install', '--disable-pip-version-check', '-q', 'pywebview>=5')
 }
+
+Step 'Window library check'
+Run $Python @('-c', 'import webview, clr_loader, pythonnet; from webview.platforms import winforms; print("pywebview", webview.__version__ if hasattr(webview, "__version__") else "ok")')
 
 Step 'Driver files (Virtual Display Driver + nefcon)'
 # the same pinned versions as driver\vdd.ps1 uses
