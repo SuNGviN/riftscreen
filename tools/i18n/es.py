@@ -73,6 +73,8 @@ T = {
     'lang': 'Idioma',
     'minimize': 'Minimizar',
     'close': 'Cerrar',
+    'sizeMax': 'Ventana completa',
+    'sizeMin': 'Ventana compacta',
     'qr': 'Código QR con la dirección para el segundo dispositivo',
     'errTitle': 'Algo salió mal',
     'errPort': 'El puerto {port} está ocupado o no disponible ({detail}). Puede que RiftScreen ya esté en marcha.',

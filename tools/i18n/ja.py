@@ -73,6 +73,8 @@ T = {
     'lang': '言語',
     'minimize': '最小化',
     'close': '閉じる',
+    'sizeMax': 'フルウィンドウ',
+    'sizeMin': 'コンパクトウィンドウ',
     'qr': '2台目のデバイス用アドレスの QR コード',
     'errTitle': '問題が発生しました',
     'errPort': 'ポート {port} は使用中か利用できません（{detail}）。RiftScreen がすでに起動しているかもしれません。',

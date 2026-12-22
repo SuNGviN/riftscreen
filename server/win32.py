@@ -84,6 +84,31 @@ XBUTTON2 = 0x0002
 KEYEVENTF_EXTENDEDKEY = 0x0001
 KEYEVENTF_KEYUP = 0x0002
 MAPVK_VK_TO_VSC = 0
+MONITOR_DEFAULTTONEAREST = 2
+SWP_NOZORDER = 0x0004
+SWP_NOACTIVATE = 0x0010
+SW_RESTORE = 9
+# window frame
+GWL_STYLE = -16
+GWLP_WNDPROC = -4
+WS_CAPTION = 0x00C00000
+WS_SYSMENU = 0x00080000
+WS_THICKFRAME = 0x00040000
+WS_MINIMIZEBOX = 0x00020000
+WS_MAXIMIZEBOX = 0x00010000
+SWP_NOSIZE = 0x0001
+SWP_NOMOVE = 0x0002
+SWP_FRAMECHANGED = 0x0020
+WM_NCCALCSIZE = 0x0083
+WM_DISPLAYCHANGE = 0x007E
+WM_ENTERSIZEMOVE = 0x0231
+WM_EXITSIZEMOVE = 0x0232
+WM_WINDOWPOSCHANGED = 0x0047
+WM_NCACTIVATE = 0x0086
+WM_NCLBUTTONDOWN = 0x00A1
+VK_LBUTTON = 0x01
+HTCAPTION, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT = (
+    2, 10, 11, 12, 13, 14, 15, 16, 17)
 
 
 # --- structures ------------------------------------------------------------
@@ -181,6 +206,13 @@ EXPECTED_SIZES = {
 # --- functions (Windows only) ----------------------------------------------
 _FUNCTYPE = getattr(ctypes, 'WINFUNCTYPE', ctypes.CFUNCTYPE)
 MONITORENUMPROC = _FUNCTYPE(BOOL, HANDLE, HANDLE, POINTER(RECT), LPARAM)
+WPARAM = c_size_t
+LRESULT = c_ssize_t
+WNDPROC = _FUNCTYPE(LRESULT, HANDLE, UINT, WPARAM, LPARAM)
+
+
+class MARGINS(Structure):
+    _fields_ = [('left', c_int), ('right', c_int), ('top', c_int), ('bottom', c_int)]
 
 
 def _bind(dll, name, restype, *argtypes, optional=False):
@@ -224,6 +256,30 @@ if IS_WINDOWS:
     SetProcessDpiAwarenessContext = _bind(user32, 'SetProcessDpiAwarenessContext',
                                           BOOL, HANDLE, optional=True)
     SetProcessDPIAware = _bind(user32, 'SetProcessDPIAware', BOOL, optional=True)
+    GetDpiForWindow = _bind(user32, 'GetDpiForWindow', UINT, HANDLE, optional=True)
+    MonitorFromWindow = _bind(user32, 'MonitorFromWindow', HANDLE, HANDLE, DWORD)
+    MonitorFromPoint = _bind(user32, 'MonitorFromPoint', HANDLE, POINT, DWORD)
+    GetWindowRect = _bind(user32, 'GetWindowRect', BOOL, HANDLE, POINTER(RECT))
+    SetWindowPos = _bind(user32, 'SetWindowPos', BOOL, HANDLE, HANDLE, c_int, c_int, c_int, c_int, UINT)
+    IsZoomed = _bind(user32, 'IsZoomed', BOOL, HANDLE)
+    IsIconic = _bind(user32, 'IsIconic', BOOL, HANDLE)
+    ShowWindow = _bind(user32, 'ShowWindow', BOOL, HANDLE, c_int)
+    _ptr64 = ctypes.sizeof(c_void_p) == 8
+    GetWindowLongPtrW = _bind(user32, 'GetWindowLongPtrW' if _ptr64 else 'GetWindowLongW',
+                              LPARAM, HANDLE, c_int)
+    SetWindowLongPtrW = _bind(user32, 'SetWindowLongPtrW' if _ptr64 else 'SetWindowLongW',
+                              LPARAM, HANDLE, c_int, LPARAM)
+    CallWindowProcW = _bind(user32, 'CallWindowProcW', LRESULT, c_void_p, HANDLE, UINT, WPARAM, LPARAM)
+    PostMessageW = _bind(user32, 'PostMessageW', BOOL, HANDLE, UINT, WPARAM, LPARAM)
+    ReleaseCapture = _bind(user32, 'ReleaseCapture', BOOL)
+    GetCursorPos = _bind(user32, 'GetCursorPos', BOOL, POINTER(POINT))
+    GetAsyncKeyState = _bind(user32, 'GetAsyncKeyState', c_int16, c_int)
+    try:
+        dwmapi = ctypes.WinDLL('dwmapi')
+        DwmExtendFrameIntoClientArea = _bind(dwmapi, 'DwmExtendFrameIntoClientArea', LONG,
+                                             HANDLE, POINTER(MARGINS), optional=True)
+    except OSError:
+        DwmExtendFrameIntoClientArea = None
 
     kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
     CreateMutexW = _bind(kernel32, 'CreateMutexW', HANDLE, c_void_p, BOOL, LPCWSTR)

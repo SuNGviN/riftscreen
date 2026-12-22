@@ -1,11 +1,11 @@
-## What's new in 1.1.0
+## What's new since 1.1
 
-- **No leftover virtual monitor.** The virtual display now exists only while RiftScreen serves: it is switched on when the server starts and switched off when it stops or the program closes. Swapping a monitor for a projector (or any other display) while RiftScreen is closed no longer leaves windows on an invisible screen.
-  *Already installed RiftScreen 1.0?* Press **Driver…** once after updating (Windows asks for administrator rights) — this sets up the on/off switch.
-- If the virtual display ever becomes the main display, RiftScreen gives that role back to your real monitor; **Off** now works in that case too.
-- Closing is guaranteed: a stuck shutdown can no longer leave a hidden RiftScreen that keeps the port busy. Starting RiftScreen while an old copy is stuck closes the old copy; starting it twice brings the open window to the front.
-- The portable version no longer falls back to an Edge window when the zip was unpacked with Windows Explorer (Windows marks downloaded files, and the window library refused to load them).
-- A log file, `riftscreen.log`, is written next to the settings (`%APPDATA%\RiftScreen` for the installed version, the `data` folder for the portable one) to make problems easier to report.
+- **The window can be any size.** Drag any edge or corner, like any other window. Make it as small as 380×230 and it becomes a compact panel: status, Start/Stop, the address with a copy button and the PIN. Everything else is below, one scroll away. In between, the layout goes from two columns to one. The largest size stays as before (1060×980).
+- The window keeps its size and place when the server starts or stops (Windows used to put it back where it was the last time the virtual display was connected).
+- **Full / compact button** in the title bar: one click shrinks the window to the compact panel, another brings it back to full size. The window stays on its monitor.
+- **Behaves like an ordinary Windows window:** minimize and restore are animated, it can be snapped to the screen edges (drag it there, or Win + arrow keys), and it has a shadow.
+- The scroll bar is easier to see, and a soft shade at the bottom shows that there is more below.
+
 
 ## Download
 

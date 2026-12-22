@@ -26,3 +26,5 @@ jobs:
         run: python tools/smoke_test.py
       - name: Display logic tests
         run: python tools/test_display_logic.py
+      - name: Window size logic
+        run: python tools/test_window_size.py

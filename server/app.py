@@ -236,6 +236,7 @@ class App:
         self.dialogs = []                # one-shot messages for the window: {id, key, p}
         self.dialog_id = 0
         self.window = None               # pywebview window, if any
+        self.sizer = None                # WindowSizer for that window (Windows only)
         self.frameless = False
         self.last_poll = 0.0
         self.mon_api = None
@@ -456,7 +457,7 @@ class App:
         with self.lock:
             dialogs = list(self.dialogs)
         return {
-            'version': self.version, 'demo': DEMO, 'frameless': self.frameless, 'instance': os.getpid(),
+            'version': self.version, 'demo': DEMO, 'frameless': self.frameless, 'grips': self.sizer is not None, 'instance': os.getpid(),
             'lang': s['lang'], 'phase': self.phase, 'closing': self.closing,
             'settings': {k: s[k] for k in ('video', 'allow_input', 'auto_display', 'autostart',
                                            'fps', 'port', 'monitor', 'pin')},
@@ -515,6 +516,12 @@ class App:
         elif a == 'minimize':
             if self.window is not None:
                 self.window.minimize()
+        elif a == 'size':
+            if self.sizer is not None:
+                self.sizer.resize(data.get('mode') == 'max')
+        elif a == 'grip':
+            if self.sizer is not None:
+                self.sizer.grip(str(data.get('edge', '')))
         elif a == 'close':
             self.request_close()
         elif a == 'show':
@@ -802,8 +809,218 @@ class ControlServer(threading.Thread):
 # --------------------------------------------------------------------------
 # The window
 # --------------------------------------------------------------------------
+WIN_MAX = (1060, 980)    # the full window; larger only adds empty space
+WIN_MIN = (380, 230)     # the compact window: title bar and the quick panel, nothing cut
+
+
+class WindowSizer:
+    """Size limits and the full/compact switch for the window on Windows.
+    Sizes are in pixels at 100 % scaling and are scaled by the window's DPI."""
+
+    def __init__(self, window):
+        self.window = window
+        self.scale = None
+        self._proc = None        # our window procedure; kept referenced while the window lives
+        self._prev_proc = None
+        self.user_size = None    # the size the person chose, at 100 % scaling
+        self.user_pos = None     # where the person put the window (screen pixels)
+        self._moving = False     # the person is dragging the window or one of its edges
+        self._fixing = False     # we are setting the size ourselves
+
+    GRIPS = {'caption': win32.HTCAPTION, 'l': win32.HTLEFT, 'r': win32.HTRIGHT, 't': win32.HTTOP,
+             'b': win32.HTBOTTOM, 'tl': win32.HTTOPLEFT, 'tr': win32.HTTOPRIGHT,
+             'bl': win32.HTBOTTOMLEFT, 'br': win32.HTBOTTOMRIGHT}
+
+    def _ui(self, fn):
+        """Run fn on the window's own thread and wait for it."""
+        from System import Action
+        self.window.native.Invoke(Action(fn))
+
+    def setup_frame(self):
+        """Give the borderless window the styles of an ordinary window (minimize animation,
+        resizing, snapping, shadow) while keeping our own title bar: Windows is told the
+        frame takes no space, so nothing of the standard frame is drawn."""
+        def setup():
+            hwnd = self._hwnd()
+            prev = win32.GetWindowLongPtrW(hwnd, win32.GWLP_WNDPROC)
+
+            def proc(h, msg, wp, lp):
+                try:
+                    if msg == win32.WM_NCCALCSIZE and wp:
+                        return 0                                # the whole window is client area
+                    if msg == win32.WM_NCACTIVATE:
+                        lp = -1                                 # don't repaint a frame on focus change
+                    elif msg == win32.WM_ENTERSIZEMOVE:
+                        self._moving = True
+                except Exception:
+                    pass
+                result = win32.CallWindowProcW(prev, h, msg, wp, lp)
+                if msg == win32.WM_EXITSIZEMOVE:
+                    self._moving = False
+                if msg in (win32.WM_WINDOWPOSCHANGED, win32.WM_EXITSIZEMOVE):
+                    try:
+                        self._size_changed(h)
+                    except Exception:
+                        pass
+                return result
+            self._prev_proc = prev
+            self._proc = win32.WNDPROC(proc)
+            win32.SetWindowLongPtrW(hwnd, win32.GWLP_WNDPROC,
+                                    ctypes.cast(self._proc, ctypes.c_void_p).value)
+            style = win32.GetWindowLongPtrW(hwnd, win32.GWL_STYLE)
+            style |= win32.WS_CAPTION | win32.WS_SYSMENU | win32.WS_THICKFRAME | win32.WS_MINIMIZEBOX
+            style &= ~win32.WS_MAXIMIZEBOX                      # "full" is our button, not maximize
+            win32.SetWindowLongPtrW(hwnd, win32.GWL_STYLE, style)
+            if win32.DwmExtendFrameIntoClientArea:              # the shadow around the window
+                m = win32.MARGINS(1, 1, 1, 1)
+                win32.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(m))
+            win32.SetWindowPos(hwnd, None, 0, 0, 0, 0, win32.SWP_FRAMECHANGED | win32.SWP_NOMOVE |
+                               win32.SWP_NOSIZE | win32.SWP_NOZORDER | win32.SWP_NOACTIVATE)
+        try:
+            self._ui(setup)
+        except Exception as e:
+            log.info('window frame: %s', e)
+
+    def _size_changed(self, hwnd):
+        """Size and place change only when the person drags the window or an edge, or presses
+        the size button. Any other change is undone: Windows puts windows back where they were
+        the last time this set of monitors was connected, and the virtual display coming and
+        going changes the set."""
+        if self._fixing or win32.IsIconic(hwnd) or win32.IsZoomed(hwnd):
+            return
+        r = win32.RECT()
+        win32.GetWindowRect(hwnd, ctypes.byref(r))
+        scale = self._scale(hwnd)
+        size = ((r.right - r.left) / scale, (r.bottom - r.top) / scale)
+        pos = (r.left, r.top)
+        if self._moving or self.user_size is None:
+            self.user_size, self.user_pos = size, pos
+            return
+        same_size = abs(size[0] - self.user_size[0]) <= 2 and abs(size[1] - self.user_size[1]) <= 2
+        if same_size and pos == self.user_pos:
+            return
+        want_size, want_pos = self.user_size, self.user_pos
+        log.info('window moved to %d,%d %dx%d without the person; back to %d,%d %dx%d',
+                 pos[0], pos[1], size[0], size[1], want_pos[0], want_pos[1], want_size[0], want_size[1])
+
+        def fix():
+            self._fixing = True
+            try:
+                self._place(self._hwnd(), want_size, want_pos)
+            finally:
+                self._fixing = False
+        from System import Action
+        self.window.native.BeginInvoke(Action(fix))
+
+    def _remember(self, hwnd):
+        r = win32.RECT()
+        win32.GetWindowRect(hwnd, ctypes.byref(r))
+        scale = self._scale(hwnd)
+        self.user_size = ((r.right - r.left) / scale, (r.bottom - r.top) / scale)
+        self.user_pos = (r.left, r.top)
+
+    def _place(self, hwnd, size, pos=None):
+        """Give the window this size (at 100 % scaling), at pos or where it is, kept on the
+        monitor it lands on (the nearest one if that monitor is gone)."""
+        scale = self._scale(hwnd)
+        w, h = (round(v * scale) for v in size)
+        if pos is None:
+            r = win32.RECT()
+            win32.GetWindowRect(hwnd, ctypes.byref(r))
+            pos = (r.left, r.top)
+        x, y = pos
+        work = self._work_area_at(x, y) if pos else None
+        if work is None:
+            work = self._work_area(hwnd)
+        if work is not None:
+            w = min(w, work.right - work.left)
+            h = min(h, work.bottom - work.top)
+            x = max(work.left, min(x, work.right - w))
+            y = max(work.top, min(y, work.bottom - h))
+        win32.SetWindowPos(hwnd, None, x, y, w, h, win32.SWP_NOZORDER | win32.SWP_NOACTIVATE)
+
+    def _work_area_at(self, x, y):
+        info = win32.MONITORINFOEXW()
+        info.cbSize = ctypes.sizeof(info)
+        mon = win32.MonitorFromPoint(win32.POINT(x + 20, y + 20), win32.MONITOR_DEFAULTTONEAREST)
+        if not mon or not win32.GetMonitorInfoW(mon, ctypes.byref(info)):
+            return None
+        return info.rcWork
+
+    def grip(self, edge):
+        """Let Windows move (title bar) or resize (an edge) the window, as if that part of
+        a standard frame had been pressed. Ignored when the button is already up."""
+        ht = self.GRIPS.get(edge)
+        if ht is None:
+            return
+
+        def start():
+            if not win32.GetAsyncKeyState(win32.VK_LBUTTON) & 0x8000:
+                return
+            pt = win32.POINT()
+            win32.GetCursorPos(ctypes.byref(pt))
+            win32.ReleaseCapture()
+            win32.PostMessageW(self._hwnd(), win32.WM_NCLBUTTONDOWN, ht,
+                               (pt.x & 0xFFFF) | ((pt.y & 0xFFFF) << 16))
+        try:
+            from System import Action
+            self.window.native.BeginInvoke(Action(start))
+        except Exception as e:
+            log.info('window grip: %s', e)
+
+    def _hwnd(self):
+        return int(self.window.native.Handle.ToInt64())
+
+    def _scale(self, hwnd):
+        dpi = win32.GetDpiForWindow(hwnd) if win32.GetDpiForWindow else 0
+        return (dpi or 96) / 96
+
+    def _work_area(self, hwnd):
+        info = win32.MONITORINFOEXW()
+        info.cbSize = ctypes.sizeof(info)
+        mon = win32.MonitorFromWindow(hwnd, win32.MONITOR_DEFAULTTONEAREST)
+        if not mon or not win32.GetMonitorInfoW(mon, ctypes.byref(info)):
+            return None
+        return info.rcWork
+
+    def apply_limits(self):
+        """Minimum and maximum size for the window's current DPI (again after it moves to
+        a monitor with other scaling)."""
+        try:
+            hwnd = self._hwnd()
+            scale = self._scale(hwnd)
+            if scale == self.scale:
+                return
+            self.scale = scale
+            from System.Drawing import Size
+            native = self.window.native
+
+            def put():
+                native.MinimumSize = Size(round(WIN_MIN[0] * scale), round(WIN_MIN[1] * scale))
+                native.MaximumSize = Size(round(WIN_MAX[0] * scale), round(WIN_MAX[1] * scale))
+            self._ui(put)
+        except Exception as e:
+            log.info('window size limits: %s', e)
+
+    def resize(self, full):
+        """Full window (as large as fits, up to WIN_MAX) or the compact one, kept on its monitor."""
+        try:
+            self.apply_limits()
+            hwnd = self._hwnd()
+            if win32.IsZoomed(hwnd):
+                win32.ShowWindow(hwnd, win32.SW_RESTORE)
+            self._fixing = True
+            try:
+                self._place(hwnd, WIN_MAX if full else WIN_MIN)
+            finally:
+                self._fixing = False
+            self._remember(hwnd)                    # the person's choice: this is their size now
+        except Exception as e:
+            log.info('window resize: %s', e)
+
+
 def window_size():
-    w, h = 1060, 980
+    w, h = WIN_MAX
     try:
         import webview
         screen = webview.screens[0]
@@ -811,7 +1028,7 @@ def window_size():
         h = min(h, int(screen.height) - 80)
     except Exception:
         pass
-    return max(720, w), max(600, h)
+    return max(WIN_MIN[0], w), max(WIN_MIN[1], h)
 
 
 def unblock_bundled_files():
@@ -841,9 +1058,13 @@ def run_webview(app, url):
     w, h = window_size()
     app.frameless = True
     window = webview.create_window(
-        'RiftScreen', url, width=w, height=h, min_size=(720, 600), frameless=True,
+        'RiftScreen', url, width=w, height=h, min_size=WIN_MIN, frameless=True,
         easy_drag=False, resizable=True, background_color='#1e0b03', text_select=False)
     app.window = window
+    if win32.IS_WINDOWS:
+        sizer = app.sizer = WindowSizer(window)
+        window.events.shown += lambda *a: (sizer.setup_frame(), sizer.apply_limits())
+        window.events.moved += lambda *a: sizer.apply_limits()
 
     def on_closing():
         if app.closed.is_set():

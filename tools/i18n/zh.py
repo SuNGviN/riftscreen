@@ -73,6 +73,8 @@ T = {
     'lang': '语言',
     'minimize': '最小化',
     'close': '关闭',
+    'sizeMax': '完整窗口',
+    'sizeMin': '紧凑窗口',
     'qr': '第二台设备的地址二维码',
     'errTitle': '出现问题',
     'errPort': '端口 {port} 已被占用或不可用（{detail}）。RiftScreen 可能已在运行。',

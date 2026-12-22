@@ -74,6 +74,8 @@ T = {
     'lang': 'Language',
     'minimize': 'Minimize',
     'close': 'Close',
+    'sizeMax': 'Full window',
+    'sizeMin': 'Compact window',
     'qr': 'QR code with the address for the second device',
     'errTitle': 'Something went wrong',
     'errPort': 'Port {port} is busy or unavailable ({detail}). Maybe RiftScreen is already running.',
