@@ -900,7 +900,7 @@ class WindowSizer:
         if same_size and pos == self.user_pos:
             return
         want_size, want_pos = self.user_size, self.user_pos
-        log.info('window moved to %d,%d %dx%d without the person; back to %d,%d %dx%d',
+        file_log.info('window moved to %d,%d %dx%d without the person; back to %d,%d %dx%d',
                  pos[0], pos[1], size[0], size[1], want_pos[0], want_pos[1], want_size[0], want_size[1])
 
         def fix():
