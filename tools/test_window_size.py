@@ -81,5 +81,29 @@ sizer._size_changed(1)
 sizer._fixing = False
 check('our own resizing is not undone', placed == [])
 
+# Before a move: Windows is told not to move or resize the window on its own
+W = app.win32
+sizer.user_size, sizer.user_pos, sizer.user_scale = (500, 400), (100, 100), 1.0
+
+
+def changing(x, y, cx, cy, flags=0):
+    wpos = W.WINDOWPOS(x=x, y=y, cx=cx, cy=cy, flags=flags)
+    sizer._hold_place(1, wpos)
+    return wpos.flags & (W.SWP_NOMOVE | W.SWP_NOSIZE) == (W.SWP_NOMOVE | W.SWP_NOSIZE)
+
+
+check('a move by Windows is stopped before it happens', changing(800, 30, 1044, 941))
+check('the same place and size go through', not changing(100, 100, 500, 400))
+check('minimizing goes through', not changing(-32000, -32000, 160, 28))
+sizer._moving = True
+check('dragging goes through', not changing(800, 30, 500, 400))
+sizer._moving = False
+sizer._fixing = True
+check('the size button goes through', not changing(100, 100, 1060, 980))
+sizer._fixing = False
+app.win32.GetDpiForWindow = lambda h: 144
+check('a change of monitor scaling goes through', not changing(100, 100, 750, 600))
+app.win32.GetDpiForWindow = lambda h: 96
+
 print('ok: all checks passed' if not fails else f'{fails} check(s) failed')
 sys.exit(1 if fails else 0)

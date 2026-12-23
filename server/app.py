@@ -824,6 +824,7 @@ class WindowSizer:
         self._prev_proc = None
         self.user_size = None    # the size the person chose, at 100 % scaling
         self.user_pos = None     # where the person put the window (screen pixels)
+        self.user_scale = None   # monitor scaling when they did
         self._moving = False     # the person is dragging the window or one of its edges
         self._fixing = False     # we are setting the size ourselves
 
@@ -852,6 +853,8 @@ class WindowSizer:
                         lp = -1                                 # don't repaint a frame on focus change
                     elif msg == win32.WM_ENTERSIZEMOVE:
                         self._moving = True
+                    elif msg == win32.WM_WINDOWPOSCHANGING and lp:
+                        self._hold_place(h, ctypes.cast(lp, ctypes.POINTER(win32.WINDOWPOS)).contents)
                 except Exception:
                     pass
                 result = win32.CallWindowProcW(prev, h, msg, wp, lp)
@@ -894,7 +897,7 @@ class WindowSizer:
         size = ((r.right - r.left) / scale, (r.bottom - r.top) / scale)
         pos = (r.left, r.top)
         if self._moving or self.user_size is None:
-            self.user_size, self.user_pos = size, pos
+            self.user_size, self.user_pos, self.user_scale = size, pos, scale
             return
         same_size = abs(size[0] - self.user_size[0]) <= 2 and abs(size[1] - self.user_size[1]) <= 2
         if same_size and pos == self.user_pos:
@@ -912,12 +915,32 @@ class WindowSizer:
         from System import Action
         self.window.native.BeginInvoke(Action(fix))
 
+    def _hold_place(self, hwnd, wpos):
+        """Before Windows moves or resizes the window on its own (a display change), tell it
+        not to: the window then doesn't jump at all. Dragging, the size button, minimizing
+        and restoring go through."""
+        if self._moving or self._fixing or self.user_size is None or self.user_pos is None:
+            return
+        if win32.IsIconic(hwnd) or wpos.x <= -30000:         # minimized, or being minimized
+            return
+        if wpos.flags & win32.SWP_NOMOVE and wpos.flags & win32.SWP_NOSIZE:
+            return
+        scale = self._scale(hwnd)
+        if self.user_scale is not None and abs(scale - self.user_scale) > 0.01:
+            return                                           # monitor scaling changed: let it fit
+        w, h = (round(v * scale) for v in self.user_size)
+        moves = not wpos.flags & win32.SWP_NOMOVE and (wpos.x, wpos.y) != self.user_pos
+        sizes = not wpos.flags & win32.SWP_NOSIZE and (abs(wpos.cx - w) > 2 or abs(wpos.cy - h) > 2)
+        if moves or sizes:
+            wpos.flags |= win32.SWP_NOMOVE | win32.SWP_NOSIZE
+
     def _remember(self, hwnd):
         r = win32.RECT()
         win32.GetWindowRect(hwnd, ctypes.byref(r))
         scale = self._scale(hwnd)
         self.user_size = ((r.right - r.left) / scale, (r.bottom - r.top) / scale)
         self.user_pos = (r.left, r.top)
+        self.user_scale = scale
 
     def _place(self, hwnd, size, pos=None):
         """Give the window this size (at 100 % scaling), at pos or where it is, kept on the

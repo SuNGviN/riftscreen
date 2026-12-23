@@ -101,6 +101,7 @@ SWP_NOMOVE = 0x0002
 SWP_FRAMECHANGED = 0x0020
 WM_NCCALCSIZE = 0x0083
 WM_DISPLAYCHANGE = 0x007E
+WM_WINDOWPOSCHANGING = 0x0046
 WM_ENTERSIZEMOVE = 0x0231
 WM_EXITSIZEMOVE = 0x0232
 WM_WINDOWPOSCHANGED = 0x0047
@@ -209,6 +210,11 @@ MONITORENUMPROC = _FUNCTYPE(BOOL, HANDLE, HANDLE, POINTER(RECT), LPARAM)
 WPARAM = c_size_t
 LRESULT = c_ssize_t
 WNDPROC = _FUNCTYPE(LRESULT, HANDLE, UINT, WPARAM, LPARAM)
+
+
+class WINDOWPOS(Structure):
+    _fields_ = [('hwnd', HANDLE), ('hwndInsertAfter', HANDLE), ('x', c_int), ('y', c_int),
+                ('cx', c_int), ('cy', c_int), ('flags', UINT)]
 
 
 class MARGINS(Structure):
