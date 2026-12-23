@@ -28,3 +28,5 @@ jobs:
         run: python tools/test_display_logic.py
       - name: Window size logic
         run: python tools/test_window_size.py
+      - name: Update notice logic
+        run: python tools/test_updates.py

@@ -42,8 +42,28 @@ file_log.propagate = False
 DEFAULTS = {
     'port': 8765, 'https_port': 8766, 'pin': '', 'video': True, 'allow_input': True,
     'auto_display': True, 'fps': 60, 'autostart': True, 'monitor': 'auto', 'encoder': 'auto',
-    'lang': 'en',
+    'lang': 'en', 'check_updates': True, 'update_skip': '',
 }
+RELEASES_URL = 'https://github.com/SuNGviN/riftscreen/releases/latest'
+LATEST_API = 'https://api.github.com/repos/SuNGviN/riftscreen/releases/latest'
+
+
+def parse_version(text):
+    """'v1.2.4' or '1.2.4' -> (1, 2, 4); None if it isn't a version."""
+    parts = str(text).strip().lstrip('vV').split('.')
+    try:
+        nums = tuple(int(p) for p in parts)
+    except ValueError:
+        return None
+    return nums if 1 <= len(nums) <= 4 else None
+
+
+def fake_update_arg():
+    """--fake-update 1.2.5: pretend that version is on GitHub (to see the notice)."""
+    if '--fake-update' in sys.argv:
+        i = sys.argv.index('--fake-update')
+        return sys.argv[i + 1] if i + 1 < len(sys.argv) else '9.9.9'
+    return None
 LANGS = ('en', 'ru', 'zh', 'de', 'fr', 'it', 'ja', 'hi', 'es')
 
 
@@ -237,6 +257,7 @@ class App:
         self.dialog_id = 0
         self.window = None               # pywebview window, if any
         self.sizer = None                # WindowSizer for that window (Windows only)
+        self.update = None               # {'version', 'url'} of a newer release, if GitHub said so
         self.frameless = False
         self.last_poll = 0.0
         self.mon_api = None
@@ -460,7 +481,8 @@ class App:
             'version': self.version, 'demo': DEMO, 'frameless': self.frameless, 'grips': self.sizer is not None, 'instance': os.getpid(),
             'lang': s['lang'], 'phase': self.phase, 'closing': self.closing,
             'settings': {k: s[k] for k in ('video', 'allow_input', 'auto_display', 'autostart',
-                                           'fps', 'port', 'monitor', 'pin')},
+                                           'fps', 'port', 'monitor', 'pin', 'check_updates')},
+            'update': self.update_notice(),
             'urls': urls, 'fallback': bool(p and p.fallback and self.phase == 'running'),
             'enc': enc, 'encTried': bool(p is not None and s['video']),
             'sessions': sessions, 'vd': self.vd, 'monitors': mons,
@@ -508,6 +530,15 @@ class App:
                 os.startfile(str(APP_DIR))
         elif a == 'set':
             self._set(str(data.get('key')), data.get('value'))
+        elif a == 'update_open':
+            u = self.update
+            if u is not None:
+                webbrowser.open(u['url'])
+        elif a == 'update_skip':
+            u = self.update
+            if u is not None:
+                self.settings['update_skip'] = u['version']
+                self.settings.save()
         elif a == 'lang':
             self.set_lang(str(data.get('code')))
         elif a == 'dialog_seen':
@@ -608,16 +639,57 @@ class App:
         except Exception:
             log.exception('closing: could not turn the virtual display off')
 
+    def update_notice(self):
+        """What the window shows about a newer version, or None."""
+        u = self.update
+        if u is None or not self.settings['check_updates']:
+            return None
+        # hidden with ×: the notice goes, a small button in the title bar stays
+        return {'version': u['version'], 'current': self.version,
+                'quiet': u['version'] == self.settings['update_skip']}
+
+    def check_updates(self):
+        """Ask GitHub once which version is the latest. No answer, no notice: nothing else."""
+        if not self.settings['check_updates']:
+            return
+        mine = parse_version(self.version)
+        fake = fake_update_arg()
+        try:
+            if fake is not None:
+                tag, url = fake, RELEASES_URL
+            else:
+                req = urllib.request.Request(LATEST_API, headers={
+                    'Accept': 'application/vnd.github+json',
+                    'User-Agent': f'RiftScreen/{self.version}'})
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    info = json.loads(r.read(200_000).decode('utf-8'))
+                tag, url = info.get('tag_name', ''), info.get('html_url', '')
+            theirs = parse_version(tag)
+            if theirs is None or mine is None or theirs <= mine:
+                file_log.info('update check: %s is the latest', self.version)
+                return
+            if not str(url).startswith('https://github.com/SuNGviN/riftscreen/'):
+                url = RELEASES_URL
+            version = '.'.join(map(str, theirs))
+            self.update = {'version': version, 'url': url}
+            file_log.info('update check: %s is available', version)
+        except Exception as e:
+            file_log.info('update check: no answer (%s)', e)
+
     def _set(self, key, value):
         s = self.settings
         r = self.live_runner()
         srv = self.live_server()
-        if key in ('video', 'allow_input', 'auto_display', 'autostart'):
+        if key in ('video', 'allow_input', 'auto_display', 'autostart', 'check_updates'):
             value = bool(value)
             if s[key] == value:
                 return
             s[key] = value
             s.save()
+            if key == 'check_updates':
+                if value and self.update is None:
+                    threading.Thread(target=self.check_updates, daemon=True).start()
+                return
             if key == 'video':
                 if srv is None:
                     return
@@ -1284,6 +1356,10 @@ def main():
     write_instance_file(data_dir, control)
     if app.settings['autostart']:
         threading.Timer(0.3, app.start_server).start()
+    if not NO_WINDOW or fake_update_arg() is not None:   # tests make no network requests
+        t = threading.Timer(5.0 if fake_update_arg() is None else 1.0, app.check_updates)
+        t.daemon = True
+        t.start()
 
     try:
         if NO_WINDOW:

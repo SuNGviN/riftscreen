@@ -1,3 +1,8 @@
+## What's new in 1.2.4
+
+- **New versions are announced in the program.** When a newer RiftScreen is out, a notice appears above the main panel (in a narrow window, a button with a green dot in the title bar). **Download** opens the release page; **×** hides the notice, and a small button with a green dot stays in the title bar until you update. RiftScreen asks GitHub once at start; you can turn this off in Settings → *Check for new versions*.
+- In the smallest window the language picker is hidden to keep the title-bar buttons full size; make the window wider to change the language.
+
 ## What's new since 1.1
 
 - **The window can be any size.** Drag any edge or corner, like any other window. Make it as small as 380×230 and it becomes a compact panel: status, Start/Stop, the address with a copy button and the PIN. Everything else is below, one scroll away. In between, the layout goes from two columns to one. The largest size stays as before (1060×980).

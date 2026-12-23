@@ -45,6 +45,24 @@
   .legal a { color: #e6c870; text-decoration: underline; text-underline-offset: 2px; }
   .version { margin-left: auto; font: 600 15px/1 'Cormorant SC', Georgia, serif; letter-spacing: .08em; color: #d9b866; }
   .toast { bottom: 26px; }
+  /* a newer version on GitHub: a notice above the banner; in a narrow window, or once the notice
+     is hidden with ×, a button in the title bar */
+  .update { display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 14px; border-radius: 8px;
+    background: linear-gradient(#f1e2bd, #e2cc98); border: 2px solid #b8862e;
+    box-shadow: inset 0 0 0 1px #fff3cf, 0 3px 8px rgba(0,0,0,.45); color: #3a1a08; }
+  .update[hidden] { display: none; }
+  .update .u-text { flex: 1; min-width: 0; font-size: 15px; line-height: 1.25; }
+  .update .u-text b { font: 700 16px/1.2 'Alegreya SC', serif; letter-spacing: .04em; }
+  .update .u-text small { display: block; font-size: 13px; color: #6b4518; }
+  .update .btn { min-height: 38px; padding: 0 16px; font-size: 14px; }
+  .update .u-close { background: none; border: 0; padding: 6px; cursor: pointer; border-radius: 4px; }
+  .update .u-close:hover { background: rgba(107,69,24,.15); }
+  #updBtn { position: relative; }
+  #updBtn::after { content: ''; position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%;
+    background: #3ddc84; box-shadow: 0 0 0 2px #2a1408, 0 0 6px #3ddc84; }
+  @media (max-width: 600px) { .update { display: none !important; } }
+  @media (min-width: 601px) { body:not(.upd-quiet) #updBtn { display: none !important; } }
+  @media (max-width: 420px) { #lang { display: none; } }
   /* edges for resizing the window: over the wooden border, only in the program's own window */
   .grip { position: fixed; z-index: 1000; display: none; }
   body.grips .grip { display: block; }
@@ -111,6 +129,7 @@
     <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke-width="1.6" stroke-linejoin="round"><rect x="1.5" y="3" width="13" height="9" rx="1.5" fill="#4c8dff" stroke="#f0d27c"/><rect x="9.5" y="9" width="13" height="9" rx="1.5" fill="#34c778" stroke="#f0d27c"/><path d="M14 21h4M16 18v3" stroke="#f0d27c"/></svg>
     <span class="name">RiftScreen</span>
     <span style="flex: 1; align-self: stretch"></span>
+    <button class="btn icon-btn" id="updBtn" hidden><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="#3a1a08" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11.5V3M3.5 6.5L7 3l3.5 3.5"/><path d="M2.5 12.5h9" stroke-width="1.6"/></svg></button>
     <div id="lang"></div>
     <button class="btn icon-btn" id="sizeBtn" hidden><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="#3a1a08" stroke-width="1.8"><path id="sizeIcon" d=""/></svg></button>
     <button class="btn icon-btn" id="minBtn" data-t-aria="minimize" data-t-title="minimize" hidden><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7h8" stroke="#3a1a08" stroke-width="2"/></svg></button>
@@ -120,6 +139,12 @@
   <div class="more" id="more"></div>
   <div class="content scroll">
   <div class="inner">
+    <div class="update" id="update" hidden>
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="13" r="11" fill="#3a1a08" stroke="#b8862e" stroke-width="1.5"/><path d="M13 18V8M9 11.5L13 7.5l4 4" stroke="#f0d27c" stroke-width="2"/></svg>
+      <div class="u-text"><b id="updTitle"></b><small id="updNote"></small></div>
+      <button class="btn" id="updGet" data-t="updGet"></button>
+      <button class="u-close" id="updSkip" data-t-aria="updSkip" data-t-title="updSkip"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="#6b4518" stroke-width="1.8"/></svg></button>
+    </div>
 
     <div class="banner" style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px 22px; padding: 18px 22px; border-radius: 8px">
       <div class="bn-title">
@@ -193,6 +218,7 @@
             <label class="opt"><input type="checkbox" class="ring" data-key="allow_input"><span data-t="sControl"></span></label>
             <label class="opt"><input type="checkbox" class="ring" data-key="auto_display"><span data-t="sAuto"></span></label>
             <label class="opt"><input type="checkbox" class="ring" data-key="autostart"><span data-t="sStart"></span></label>
+            <label class="opt"><input type="checkbox" class="ring" data-key="check_updates"><span data-t="sUpdates"></span></label>
           </div>
           <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 16px; font-size: 15px">
             <label for="fps" data-t="fps"></label>
@@ -328,6 +354,7 @@ function render(s, force) {
   document.body.classList.toggle('native', !s.frameless);
   $('minBtn').hidden = $('closeBtn').hidden = $('sizeBtn').hidden = !s.frameless;
   document.body.classList.toggle('grips', !!(s.frameless && s.grips));
+  renderUpdate(s.update);
   renderSizeBtn();
 
   // status
@@ -525,6 +552,29 @@ document.querySelector('.titlebar').addEventListener('mousedown', ev => {
   if (ev.target.closest('button, select, input, a, #lang')) return;
   ev.preventDefault();
   act('grip', { edge: 'caption' });
+});
+
+// a newer version on GitHub
+function renderUpdate(u) {
+  const key = u ? u.version + '|' + lang + '|' + u.quiet : '';
+  const box = $('update');
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.hidden = !u || u.quiet;
+  $('updBtn').hidden = !u;
+  document.body.classList.toggle('upd-quiet', !!(u && u.quiet));
+  if (!u) return;
+  $('updTitle').textContent = T('updTitle', { v: u.version });
+  $('updNote').textContent = T('updNote', { v: u.current });
+  $('updBtn').title = T('updTitle', { v: u.version });
+  $('updBtn').setAttribute('aria-label', $('updBtn').title);
+}
+$('updGet').addEventListener('click', () => act('update_open'));
+$('updBtn').addEventListener('click', () => act('update_open'));
+$('updSkip').addEventListener('click', () => {
+  $('update').hidden = true;
+  document.body.classList.add('upd-quiet');
+  act('update_skip');
 });
 
 // full window <-> compact window
