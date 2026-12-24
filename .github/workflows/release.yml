@@ -39,6 +39,10 @@ jobs:
           python -m pip install --disable-pip-version-check -q -r requirements.txt
           python tools/smoke_test.py
 
+      - name: Capture timing and DXGI probe (Windows)
+        shell: pwsh
+        run: python tools/test_windows_capture.py
+
       - name: Build
         shell: pwsh
         run: ./tools/build.ps1 -RequireInstaller -AppUrl "https://github.com/${{ github.repository }}"
@@ -51,11 +55,21 @@ jobs:
             dist/*.zip
             dist/SHA256SUMS.txt
 
+      - name: Release title
+        id: title
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $t = if (Test-Path .github/release-title.txt) { (Get-Content .github/release-title.txt -Raw -Encoding utf8).Trim() } else { '' }
+          $n = "RiftScreen ${{ github.ref_name }}"
+          if ($t) { $n = "$n — $t" }
+          "name=$n" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          name: RiftScreen ${{ github.ref_name }}
+          name: ${{ steps.title.outputs.name }}
           body_path: .github/release-notes.md
           generate_release_notes: true
           files: |

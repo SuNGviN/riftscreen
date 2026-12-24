@@ -76,10 +76,11 @@ def split_nals(data):
     return out
 
 
-def auto_bitrate(width, height, mbps=0):
+def auto_bitrate(width, height, mbps=0, fps=60):
     if mbps > 0:
         return int(mbps * 1_000_000)
     scale = width * height / (1920 * 1080)
+    scale *= max(1.0, fps / 60) ** 0.5      # more frames: a bit more bits, each frame a bit smaller
     return int(min(50, max(8, 16 * scale)) * 1_000_000)
 
 

@@ -1,10 +1,12 @@
 # RiftScreen — second screen over your local network
 # Copyright (C) 2026 SuNGviN
 # SPDX-License-Identifier: MIT
-"""Screen capture: GDI grabber for Windows, a test-pattern source for demo mode,
-and a background worker that follows the chosen monitor and publishes frames."""
+"""Screen capture: DXGI Desktop Duplication (GDI as the fallback) for Windows,
+a test-pattern source for demo mode, and a background worker that follows the chosen
+monitor and publishes frames."""
 import ctypes
 import logging
+import os
 import threading
 import time
 from ctypes import byref, c_void_p, sizeof
@@ -17,6 +19,9 @@ import win32 as w
 from monitors import Monitor
 
 log = logging.getLogger('riftscreen.capture')
+flog = logging.getLogger('riftscreen.events')     # details for the log file only
+
+UNCHANGED = object()    # grab(): the screen has not changed since the last frame
 
 
 @dataclass(frozen=True)
@@ -48,6 +53,7 @@ class FrameState:
 # --------------------------------------------------------------------------
 class GdiGrabber:
     """BitBlt from the desktop DC into a DIB section, then draw the cursor on top."""
+    api = 'GDI'
 
     def __init__(self, draw_cursor=True, captureblt=True):
         self.draw_cursor = draw_cursor
@@ -60,6 +66,7 @@ class GdiGrabber:
         self.old_bmp = None
         self.size = None
         self.view = None
+        self.waited = 0.0
         self._hotspots = {}
 
     def _ensure(self, width, height):
@@ -120,11 +127,22 @@ class GdiGrabber:
             hx, hy = self._hotspot(ci.hCursor)
             w.DrawIconEx(self.hdc_mem, x - hx, y - hy, ci.hCursor, 0, 0, 0, None, w.DI_NORMAL)
 
-    def grab(self, left, top, width, height):
+    def grab(self, left, top, width, height, device=None, wait=0.0):
+        self.waited = 0.0
         self._ensure(width, height)
         if not w.BitBlt(self.hdc_mem, 0, 0, width, height,
                         self.hdc_screen, left, top, self.rop):
             return None   # e.g. secure desktop (UAC / lock screen)
+        if self.draw_cursor:
+            self._paint_cursor(left, top, width, height)
+        w.GdiFlush()
+        return self.view.copy()
+
+    def compose(self, desk, left, top):
+        """The desktop image `desk` with the cursor drawn on it (DXGI frames come without it)."""
+        height, width = desk.shape[:2]
+        self._ensure(width, height)
+        np.copyto(self.view, desk)
         if self.draw_cursor:
             self._paint_cursor(left, top, width, height)
         w.GdiFlush()
@@ -140,15 +158,135 @@ class GdiGrabber:
             self.hdc_screen = None
 
 
+class DxgiGrabber:
+    """DXGI Desktop Duplication with GDI as the fallback.
+
+    The duplicator gives the desktop image without the cursor, so the cursor is drawn
+    the same way as for GDI. When the screen does not change, grab() waits up to `wait`
+    seconds for a change and returns UNCHANGED, so nothing is copied or compared.
+
+    Duplication stops on purpose in some moments (a resolution change, the lock screen,
+    a UAC prompt, a full-screen game, a driver update): then this grabber uses GDI for a
+    moment and opens the duplication again. When DXGI cannot work on this monitor at all
+    (no output found, rotated, HDR without conversion, remote session), it stays on GDI
+    and tries DXGI again now and then.
+    """
+    RETRY_SOON = 0.5          # after a lost duplication (mode change, desktop switch)
+    RETRY_LATER = 10.0        # after DXGI refused this monitor
+
+    def __init__(self, draw_cursor=True, captureblt=True, duplicator=None, gdi=None):
+        self.gdi = gdi or GdiGrabber(draw_cursor, captureblt)
+        self._make = duplicator or self._default_duplicator
+        self.dup = None
+        self.desk = None                  # last desktop image, without the cursor
+        self.retry_at = 0.0
+        self.api = 'DXGI'
+        self.waited = 0.0
+        self._said = None                 # last reason written to the log
+
+    @staticmethod
+    def _default_duplicator(device):
+        import dxgi
+        return dxgi.Duplicator(device)
+
+    def _note(self, text):
+        if text != self._said:
+            self._said = text
+            flog.info('capture: %s', text)
+
+    def _close_dup(self):
+        if self.dup is not None:
+            try:
+                self.dup.close()
+            except Exception:
+                pass
+        self.dup = None
+        self.desk = None
+
+    def _open(self, device, width, height):
+        self._close_dup()
+        try:
+            dup = self._make(device)
+        except Exception as e:
+            self.retry_at = time.monotonic() + self.RETRY_LATER
+            self._note(f'DXGI is not available for {device} ({e}); using GDI')
+            return False
+        problem = None
+        if (dup.width, dup.height) != (width, height):
+            problem = f'size {dup.width}x{dup.height} differs from the monitor {width}x{height}'
+            delay = self.RETRY_SOON
+        elif dup.rotation not in (0, 1):
+            problem, delay = 'the monitor is rotated', self.RETRY_LATER
+        elif dup.format not in (87, 91):
+            problem, delay = f'desktop format {dup.format} is not 8-bit BGRA', self.RETRY_LATER
+        if problem:
+            dup.close()
+            self.retry_at = time.monotonic() + delay
+            self._note(f'DXGI not used for {device}: {problem}; using GDI')
+            return False
+        self.dup = dup
+        self._note(f'DXGI on {device}, {width}x{height} ({dup.method}'
+                   f'{", system memory" if dup.sysmem else ""})')
+        return True
+
+    def grab(self, left, top, width, height, device=None, wait=0.0):
+        self.waited = 0.0
+        dup = self.dup
+        if dup is not None and (dup.device_name != device or (dup.width, dup.height) != (width, height)):
+            self._close_dup()
+            dup = None
+        if dup is None and device and time.monotonic() >= self.retry_at:
+            self._open(device, width, height)
+            dup = self.dup
+        if dup is None:
+            self.api = 'GDI'
+            return self.gdi.grab(left, top, width, height)
+        self.api = 'DXGI'
+        if self.desk is None:
+            self.desk = np.empty((height, width, 4), np.uint8)
+            first = True
+        else:
+            first = False
+        t0 = time.perf_counter()
+        try:
+            # the first frame of a new duplication always holds the whole desktop
+            got = dup.acquire(500 if first else wait * 1000, self.desk)
+        except Exception as e:
+            self.waited = time.perf_counter() - t0
+            self._close_dup()
+            self.retry_at = time.monotonic() + self.RETRY_SOON
+            self._note(f'DXGI paused ({e}); using GDI for a moment')
+            self.api = 'GDI'
+            return self.gdi.grab(left, top, width, height)
+        if got is None:                                   # nothing changed while waiting
+            self.waited = time.perf_counter() - t0
+            if first:                                     # no picture yet: take one with GDI
+                self.desk = None
+                self.api = 'GDI'
+                return self.gdi.grab(left, top, width, height)
+            return UNCHANGED
+        image, _info = got
+        if first and not image:                           # mouse moved before the first picture
+            self.desk = None
+            self.api = 'GDI'
+            return self.gdi.grab(left, top, width, height)
+        return self.gdi.compose(self.desk, left, top)
+
+    def close(self):
+        self._close_dup()
+        self.gdi.close()
+
+
 class WindowsProvider:
     kind = 'windows'
 
-    def __init__(self, draw_cursor=True, captureblt=True):
+    def __init__(self, draw_cursor=True, captureblt=True, method='auto'):
         import injector
         import monitors
         self._monitors = monitors
         self.draw_cursor = draw_cursor
         self.captureblt = captureblt
+        self.method = method              # 'auto' (DXGI, GDI as the fallback) or 'gdi'
         self.injector = injector.WinInjector()
 
     def list_monitors(self):
@@ -160,8 +298,19 @@ class WindowsProvider:
     def set_resolution(self, device, width, height):
         return self._monitors.set_resolution(device, width, height)
 
+    def list_rates(self, device):
+        return self._monitors.list_rates(device)
+
+    def current_rate(self, device):
+        return self._monitors.current_rate(device)
+
+    def set_rate(self, device, hz):
+        return self._monitors.set_rate(device, hz)
+
     def make_grabber(self):
-        return GdiGrabber(self.draw_cursor, self.captureblt)
+        if self.method == 'gdi':
+            return GdiGrabber(self.draw_cursor, self.captureblt)
+        return DxgiGrabber(self.draw_cursor, self.captureblt)
 
     def ensure_extended(self):
         """If a virtual monitor exists but is switched off, do Win+P -> Extend.
@@ -249,6 +398,9 @@ class DemoInjector:
 
 
 class DemoGrabber:
+    api = 'demo'
+    waited = 0.0
+
     def __init__(self, state):
         from PIL import ImageFont
         self.s = state
@@ -283,7 +435,7 @@ class DemoGrabber:
             self._bg = bg
         return self._bg
 
-    def grab(self, left, top, width, height):
+    def grab(self, left, top, width, height, device=None, wait=0.0):
         from PIL import Image, ImageDraw
         t = time.monotonic() - self.t0
         # 8 s of motion ("video"), then 6 s of a still picture
@@ -348,6 +500,21 @@ class DemoProvider:
         self.state.width, self.state.height = width, height
         return True, f'Resolution set to {width}×{height} (demo)'
 
+    # Refresh rates of the pretend virtual display. RIFTSCREEN_DEMO_RATES=60 pretends an old
+    # driver setup without 90-144 Hz (to see the "Driver…" hint in demo mode).
+    def list_rates(self, device):
+        text = os.environ.get('RIFTSCREEN_DEMO_RATES', '30,60,90,120,144,165,244')
+        return {int(x) for x in text.replace(' ', '').split(',') if x.isdigit()}
+
+    def current_rate(self, device):
+        return getattr(self.state, 'rate', 60)
+
+    def set_rate(self, device, hz):
+        if hz not in self.list_rates(device):
+            return False, f'The driver does not offer {hz} Hz'
+        self.state.rate = hz
+        return True, f'{hz} Hz (demo)'
+
     def make_grabber(self):
         return DemoGrabber(self.state)
 
@@ -387,22 +554,50 @@ class CaptureWorker(threading.Thread):
         super().__init__(name=f'capture-{key}', daemon=True)
         self.key = key
         self.provider = provider
-        self.period = 1.0 / max(1, fps)
+        self.fps = max(1, int(fps))
+        self.period = 1.0 / self.fps
         self.notify = notify
         self.state = FrameState(0, None, None)
         self._stop_evt = threading.Event()
         self.grab_fps = 0.0       # captures per second
         self.change_fps = 0.0     # changed frames per second
-        self.grab_ms = 0.0        # average time of one capture
+        self.grab_ms = 0.0        # average time of one capture (waiting for a change not counted)
+        self.api = ''             # 'DXGI', 'GDI' or 'demo': how the last frame was taken
 
     def stop(self):
         self._stop_evt.set()
+
+    def set_fps(self, fps):
+        """Change the capture rate on the fly (refresh-rate matching)."""
+        fps = max(1, int(fps))
+        if fps != self.fps:
+            self.fps = fps
+            self.period = 1.0 / fps
 
     def _publish(self, frame, geom):
         self.state = FrameState(self.state.seq + 1, frame, geom)
         self.notify(self.key)
 
+    def _sleep(self, seconds):
+        """Precise pause. Event.wait() rounds short waits up to the Windows timer tick
+        (about 15.6 ms), which held capture near 30-40 fps; time.sleep() uses a
+        high-resolution timer (Python 3.11+, Windows 10 1803+) and changes nothing for
+        the rest of the system. Found by Nicody."""
+        end = time.perf_counter() + seconds
+        while not self._stop_evt.is_set():
+            left = end - time.perf_counter()
+            if left <= 0:
+                return
+            time.sleep(min(left, 0.05))
+
     def run(self):
+        w.keep_streaming(True)   # no power throttling, display stays on, capture thread first
+        try:
+            self._run()
+        finally:
+            w.keep_streaming(False)
+
+    def _run(self):
         try:
             grabber = self.provider.make_grabber()
         except Exception:
@@ -440,13 +635,16 @@ class CaptureWorker(threading.Thread):
                     self._stop_evt.wait(0.5)
                     continue
                 g0 = time.perf_counter()
+                wait = max(0.0, self.period - (g0 - t0))
                 try:
-                    frame = grabber.grab(geom.left, geom.top, geom.width, geom.height)
+                    frame = grabber.grab(geom.left, geom.top, geom.width, geom.height,
+                                         device=geom.device, wait=wait)
                 except Exception:
                     log.exception('capture failed')
                     frame = None
+                self.api = getattr(grabber, 'api', '')
                 n_grab += 1
-                grab_time += time.perf_counter() - g0
+                grab_time += time.perf_counter() - g0 - getattr(grabber, 'waited', 0.0)
                 if g0 - window >= 1.0:
                     span = g0 - window
                     self.grab_fps, self.change_fps = n_grab / span, n_change / span
@@ -454,6 +652,9 @@ class CaptureWorker(threading.Thread):
                     n_grab = n_change = 0
                     grab_time = 0.0
                     window = g0
+                if frame is UNCHANGED:          # DXGI: the screen did not change while we waited
+                    fails = 0
+                    continue
                 if frame is None:
                     fails += 1
                     if fails % 30 == 1:
@@ -466,7 +667,6 @@ class CaptureWorker(threading.Thread):
                     prev = frame
                     n_change += 1
                     self._publish(frame, geom)
-                dt = time.perf_counter() - t0
-                self._stop_evt.wait(max(0.0, self.period - dt))
+                self._sleep(self.period - (time.perf_counter() - t0))
         finally:
             grabber.close()

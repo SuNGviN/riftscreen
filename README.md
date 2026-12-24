@@ -57,7 +57,7 @@ On a second Windows laptop, copy `client.bat` there and run it: it opens a full-
 
 ## Smooth video
 
-While a video plays or windows scroll, RiftScreen switches to H.264: up to 60 fps at about 8–16 Mbit/s. When the screen is still for half a second it sends a sharp JPEG frame and goes back to sending only changed areas, so text stays crisp.
+While a video plays or windows scroll, RiftScreen switches to H.264: as many frames as the device screen shows (60, up to 144 on fast screens) at about 8–16 Mbit/s. When the screen is still for half a second it sends a sharp JPEG frame and goes back to sending only changed areas, so text stays crisp.
 The video is encoded by the GPU — AMD (AMF), NVIDIA (NVENC) or Intel (Quick Sync); otherwise by the CPU (x264). The chosen encoder is shown next to **Smooth video (H.264)** in the window.
 
 Browsers allow the H.264 decoder (WebCodecs) only on secure pages. On a tablet or phone pick the `https://…:8766` address in the window (or press **Smooth video…** in the menu) and accept the certificate warning once: *Advanced → Proceed* (Safari: *Show Details → visit this website*). Chrome/Edge 94+ or Safari 16.4+ is needed.
@@ -93,7 +93,7 @@ driver\vdd_config.bat                                        (show the current s
 | `--list` | list displays and their modes |
 | `--monitor N` | stream display N from `--list` (default `auto` — the first virtual one) |
 | `--port 8765` / `--https-port 8766` | ports (HTTPS port 0 turns HTTPS off) |
-| `--fps 60` | capture rate (30 on a slow PC) |
+| `--fps auto` | capture rate: auto — as fast as the device screen (up to 144), or a number, e.g. 30 on a slow PC |
 | `--video auto` | H.264 while moving (`auto`), always (`always`) or never (`off`) |
 | `--encoder auto` | `h264_amf`, `h264_nvenc`, `h264_qsv`, `h264_mf`, `libx264` |
 | `--bitrate 0` | video bitrate in Mbit/s (0 = auto) |
