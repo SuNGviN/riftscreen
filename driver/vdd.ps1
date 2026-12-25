@@ -98,6 +98,48 @@ function Remove-PowerTasks {
     }
 }
 
+# RiftScreen 1.3 matches the device's screen (up to 144 Hz). The driver's own settings file
+# offers 60-244 Hz for every mode, but older or edited ones may not: add what is missing.
+$NeededRates = @(60, 90, 120, 144)
+function Update-RefreshRates([string]$Path) {
+    if (-not (Test-Path $Path)) { return $false }
+    $xml = New-Object System.Xml.XmlDocument
+    $xml.PreserveWhitespace = $true
+    $xml.Load($Path)
+    $root = $xml.DocumentElement
+    $global = $root.SelectSingleNode('global')
+    if (-not $global) {
+        $global = $xml.CreateElement('global')
+        [void]$global.AppendChild($xml.CreateWhitespace("`n    "))
+        [void]$root.PrependChild($global)
+        [void]$root.PrependChild($xml.CreateWhitespace("`n    "))
+    }
+    $have = @($global.SelectNodes('g_refresh_rate') | ForEach-Object { [int]($_.InnerText.Trim()) })
+    $added = @()
+    foreach ($hz in $NeededRates) {
+        if ($have -contains $hz) { continue }
+        $e = $xml.CreateElement('g_refresh_rate')
+        $e.InnerText = "$hz"
+        $last = $global.LastChild
+        if ($last -and $last.NodeType -eq [System.Xml.XmlNodeType]::Whitespace) {
+            [void]$global.InsertBefore($xml.CreateWhitespace("`n        "), $last)
+            [void]$global.InsertBefore($e, $last)
+        } else {
+            [void]$global.AppendChild($xml.CreateWhitespace("`n        "))
+            [void]$global.AppendChild($e)
+        }
+        $added += $hz
+    }
+    if (-not $added.Count) { Say "Refresh rates: $($NeededRates -join ', ') Hz are already there"; return $false }
+    Copy-Item $Path "$Path.$(Get-Date -Format 'yyyyMMdd-HHmmss').bak"
+    $ws = New-Object System.Xml.XmlWriterSettings
+    $ws.Encoding = New-Object System.Text.UTF8Encoding($false)
+    $writer = [System.Xml.XmlWriter]::Create($Path, $ws)
+    try { $xml.Save($writer) } finally { $writer.Close() }
+    Say "Refresh rates added: $($added -join ', ') Hz" Green
+    return $true
+}
+
 function Test-Admin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
     (New-Object Security.Principal.WindowsPrincipal $id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -158,6 +200,16 @@ if ($Action -eq 'install') {
     try {
         if (Get-VddDevice) {
             Install-PowerTasks
+            if (Update-RefreshRates (Join-Path $SettingsDir 'vdd_settings.xml')) {
+                # the driver reads its settings when it starts: restart it if it is on now
+                $on = @(Get-VddDevice | Where-Object { $_.Status -eq 'OK' })
+                if ($on.Count) {
+                    Say 'Restarting the driver (screens may blink)...'
+                    $on | Disable-PnpDevice -Confirm:$false
+                    Start-Sleep -Seconds 2
+                    $on | Enable-PnpDevice -Confirm:$false
+                }
+            }
             Say 'Virtual Display Driver is already installed. RiftScreen can now switch it on and off by itself.' Green
             Finish 0
         }
@@ -179,6 +231,7 @@ if ($Action -eq 'install') {
         New-Item -ItemType Directory -Force -Path $SettingsDir | Out-Null
         $settings = Join-Path $SettingsDir 'vdd_settings.xml'
         if (-not (Test-Path $settings)) { Copy-Item (Join-Path (Split-Path $f.Inf) 'vdd_settings.xml') $settings }
+        [void](Update-RefreshRates $settings)
 
         Install-PowerTasks
 

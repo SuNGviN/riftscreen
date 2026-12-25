@@ -41,9 +41,11 @@ file_log.propagate = False
 
 DEFAULTS = {
     'port': 8765, 'https_port': 8766, 'pin': '', 'video': True, 'allow_input': True,
-    'auto_display': True, 'fps': 60, 'autostart': True, 'monitor': 'auto', 'encoder': 'auto',
-    'lang': 'en', 'check_updates': True, 'update_skip': '',
+    'auto_display': True, 'fps': 'auto', 'autostart': True, 'monitor': 'auto', 'encoder': 'auto',
+    'lang': 'en', 'check_updates': True, 'update_skip': '', 'capture': 'auto',
+    'fps_rev': 2,
 }
+FPS_CHOICES = ('auto', 144, 120, 90, 60, 45, 30)
 RELEASES_URL = 'https://github.com/SuNGviN/riftscreen/releases/latest'
 LATEST_API = 'https://api.github.com/repos/SuNGviN/riftscreen/releases/latest'
 
@@ -96,9 +98,18 @@ class Settings(dict):
         self.path = path
         self.fresh = not path.exists()          # first run for this user
         try:
-            self.update({k: v for k, v in json.loads(path.read_text('utf-8')).items() if k in DEFAULTS})
-        except (OSError, ValueError):
+            saved = json.loads(path.read_text('utf-8'))
+            self.update({k: v for k, v in saved.items() if k in DEFAULTS})
+            if saved.get('fps_rev', 1) < 2:
+                # before 1.3 every settings file held 60 (the default then): it becomes Auto.
+                # 30 and 45 were chosen on purpose and stay.
+                if saved.get('fps') in (60, '60', None):
+                    self['fps'] = 'auto'
+                self['fps_rev'] = 2
+        except (OSError, ValueError, AttributeError):
             pass
+        if self.get('fps') not in FPS_CHOICES:
+            self['fps'] = 'auto'
         if self.get('lang') not in LANGS:
             self['lang'] = 'en'
         self['pin'] = str(self.get('pin') or '').strip()
@@ -163,7 +174,8 @@ class ServerRunner(threading.Thread):
         monitor = s['monitor'] if s['monitor'] in monitor_keys else 'auto'
         argv = ['--port', str(s['port']), '--https-port', str(s['https_port']),
                 '--fps', str(s['fps']), '--monitor', monitor, '--encoder', s['encoder'],
-                '--video', 'auto' if s['video'] else 'off', '--no-qr', '--lang', s['lang']]
+                '--video', 'auto' if s['video'] else 'off', '--no-qr', '--lang', s['lang'],
+                '--capture', 'gdi' if s['capture'] == 'gdi' else 'auto']
         if not s['allow_input']:
             argv.append('--view-only')
         if not s['auto_display']:
@@ -465,7 +477,7 @@ class App:
         if srv is not None:
             for x in list(srv.sessions):
                 res = '×'.join(map(str, x.client_res)) if x.client_res else '?'
-                sessions.append({'ip': x.peer, 'res': res, 'mode': x.mode,
+                sessions.append({'ip': x.peer, 'res': res, 'mode': x.mode, 'hz': getattr(x, 'hz', None) or 0,
                                  'kind': device_kind(getattr(x, 'ua', ''), getattr(x, 'touch', False))})
         urls = []
         enc = None
@@ -486,9 +498,20 @@ class App:
             'urls': urls, 'fallback': bool(p and p.fallback and self.phase == 'running'),
             'enc': enc, 'encTried': bool(p is not None and s['video']),
             'sessions': sessions, 'vd': self.vd, 'monitors': mons,
+            'rate': self.rate_state(srv),
+            'demoNoise': getattr(self, 'demo_noise', 2) if DEMO else None,
             'log': self.book.since(since), 'dialogs': dialogs,
             'canOpen': hasattr(os, 'startfile'),
         }
+
+    def rate_state(self, srv):
+        """Capture rate, virtual display refresh and the "Driver…" hint for the window."""
+        info = {'auto': self.settings['fps'] == 'auto', 'fps': 0, 'displayHz': 0, 'attn': None}
+        if srv is not None and self.phase == 'running':
+            with_suppress(lambda: info.update(srv.rate_info()))
+        if DEMO and os.environ.get('RIFTSCREEN_DEMO_RATES') is None:
+            info['attn'] = None
+        return info
 
     # ---- actions from the window ----------------------------------------------------------
     def do(self, a, data):
@@ -521,6 +544,11 @@ class App:
             self._in_thread(self._vd_off)
         elif a == 'driver':
             self.install_driver()
+        elif a == 'demo_noise':
+            import capture
+            i = max(0, min(len(capture.DEMO_NOISE_STEPS) - 1, int(data.get('i', 2))))
+            capture.DEMO_NOISE['rate'] = capture.DEMO_NOISE_STEPS[i]
+            self.demo_noise = i
         elif a == 'firewall':
             path = APP_DIR / 'firewall.bat'
             if path.exists() and hasattr(os, 'startfile'):
@@ -569,7 +597,11 @@ class App:
         if not win32.IS_WINDOWS or not script.exists():
             webbrowser.open('https://github.com/VirtualDrivers/Virtual-Display-Driver/releases')
             return
-        self.book.add('ev_driver_start', 'Installing the virtual display driver… (Windows will ask for administrator rights)')
+        if self.vd.get('state') in ('ok', 'standby'):     # already installed: this adds 90-144 Hz
+            self.book.add('ev_driver_update', 'Adding 90–144 Hz modes to the virtual display driver… '
+                          '(Windows will ask for administrator rights)')
+        else:
+            self.book.add('ev_driver_start', 'Installing the virtual display driver… (Windows will ask for administrator rights)')
         subprocess.Popen(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(script), 'install'],
                          creationflags=getattr(subprocess, 'CREATE_NEW_CONSOLE', 0))
 
@@ -720,14 +752,17 @@ class App:
                 if r is not None:
                     r.args.keep_display = not value
         elif key in ('fps', 'port'):
-            try:
-                value = int(value)
-            except (TypeError, ValueError):
-                value = -1
+            if key == 'fps' and str(value) == 'auto':
+                pass
+            else:
+                try:
+                    value = int(value)
+                except (TypeError, ValueError):
+                    value = -1
             if key == 'port' and not 1 <= value <= 65534:
                 self.dialog('portBad')
                 return
-            if key == 'fps' and value not in (30, 45, 60):
+            if key == 'fps' and value not in FPS_CHOICES:
                 return
             if s[key] == value:
                 return

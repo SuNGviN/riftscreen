@@ -79,7 +79,7 @@ Run $Python @('-m', 'PyInstaller', '--noconfirm', '--clean', '--log-level', 'WAR
     '--add-data', 'server\web;web', '--add-data', 'assets\icon.ico;.',
     '--collect-all', 'av', '--collect-all', 'webview', '--collect-all', 'clr_loader', '--collect-all', 'pythonnet',
     '--hidden-import', 'clr', '--hidden-import', 'riftscreen', '--hidden-import', 'monitors',
-    '--hidden-import', 'injector', '--hidden-import', 'certs', 'server\app.py')
+    '--hidden-import', 'injector', '--hidden-import', 'certs', '--hidden-import', 'dxgi', '--hidden-import', 'rates', 'server\app.py')
 
 Step 'Program folder'
 $app = 'dist\RiftScreen'
