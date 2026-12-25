@@ -119,6 +119,44 @@
     .quick .q-pin { padding: 0 10px; gap: 6px; }
     .quick .q-pin span { font-size: 19px; letter-spacing: .08em; }
   }
+@keyframes drvPulse {
+  0%, 100% { color: #3a1a08; text-shadow: 0 0 1px rgba(255,255,255,0.00), 0 0 5px rgba(255,224,138,0.00), 0 0 10px rgba(255,200,74,0.00), 0 0 18px rgba(255,180,40,0.00); box-shadow: inset 0 2px 0 rgba(255,250,230,.75), inset 0 -3px 0 rgba(110,60,20,.35), inset 0 0 0 200px rgba(58,28,8,0.00), 0 2px 0 #1e0b03, 0 4px 8px rgba(0,0,0,.45); }
+  10%, 90% { color: #512a09; text-shadow: 0 0 1px rgba(255,255,255,0.03), 0 0 5px rgba(255,224,138,0.03), 0 0 10px rgba(255,200,74,0.03), 0 0 18px rgba(255,180,40,0.03); box-shadow: inset 0 2px 0 rgba(255,250,230,.75), inset 0 -3px 0 rgba(110,60,20,.35), inset 0 0 0 200px rgba(58,28,8,0.11), 0 2px 0 #1e0b03, 0 4px 8px rgba(0,0,0,.45); }
+  20%, 80% { color: #8e530d; text-shadow: 0 0 1px rgba(255,255,255,0.20), 0 0 5px rgba(255,224,138,0.20), 0 0 10px rgba(255,200,74,0.20), 0 0 18px rgba(255,180,40,0.18); box-shadow: inset 0 2px 0 rgba(255,250,230,.75), inset 0 -3px 0 rgba(110,60,20,.35), inset 0 0 0 200px rgba(58,28,8,0.30), 0 2px 0 #1e0b03, 0 4px 8px rgba(0,0,0,.45); }
+  30%, 70% { color: #da9d37; text-shadow: 0 0 1px rgba(255,255,255,0.53), 0 0 5px rgba(255,224,138,0.53), 0 0 10px rgba(255,200,74,0.53), 0 0 18px rgba(255,180,40,0.48); box-shadow: inset 0 2px 0 rgba(255,250,230,.75), inset 0 -3px 0 rgba(110,60,20,.35), inset 0 0 0 200px rgba(58,28,8,0.50), 0 2px 0 #1e0b03, 0 4px 8px rgba(0,0,0,.45); }
+  40%, 60% { color: #fadea1; text-shadow: 0 0 1px rgba(255,255,255,0.86), 0 0 5px rgba(255,224,138,0.86), 0 0 10px rgba(255,200,74,0.86), 0 0 18px rgba(255,180,40,0.77); box-shadow: inset 0 2px 0 rgba(255,250,230,.75), inset 0 -3px 0 rgba(110,60,20,.35), inset 0 0 0 200px rgba(58,28,8,0.65), 0 2px 0 #1e0b03, 0 4px 8px rgba(0,0,0,.45); }
+  50% { color: #fff6d6; text-shadow: 0 0 1px rgba(255,255,255,1.00), 0 0 5px rgba(255,224,138,1.00), 0 0 10px rgba(255,200,74,1.00), 0 0 18px rgba(255,180,40,0.90); box-shadow: inset 0 2px 0 rgba(255,250,230,.75), inset 0 -3px 0 rgba(110,60,20,.35), inset 0 0 0 200px rgba(58,28,8,0.70), 0 2px 0 #1e0b03, 0 4px 8px rgba(0,0,0,.45); }
+}
+#drvBtn.attn { animation: drvPulse 3s linear infinite; position: relative; }
+#drvBtn.attn.calm { animation: none; color: #fff6d6; text-shadow: 0 0 1px rgba(255,255,255,1.00), 0 0 5px rgba(255,224,138,1.00), 0 0 10px rgba(255,200,74,1.00), 0 0 18px rgba(255,180,40,0.90); box-shadow: inset 0 2px 0 rgba(255,250,230,.75), inset 0 -3px 0 rgba(110,60,20,.35), inset 0 0 0 200px rgba(58,28,8,0.70), 0 2px 0 #1e0b03, 0 4px 8px rgba(0,0,0,.45); }
+#drvBtn.attn::after { content: ''; position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; border-radius: 50%;
+  background: #3ddc84; box-shadow: 0 0 0 2px #2a1408, 0 0 6px #3ddc84; }
+.drvHint { margin-top: 12px; padding: 8px 12px 9px; border-radius: 6px; background: rgba(20,8,2,.45);
+  border-left: 4px solid #f2b84a; box-shadow: inset 0 0 0 1px rgba(242,184,74,.25); }
+.drvHint[hidden] { display: none; }
+.drvHint .act { font: 700 15px/1.3 var(--fs); letter-spacing: .03em; color: #ffd66a; text-shadow: 0 1px 0 #1e0b03; }
+.drvHint .act b { color: #fff3c4; text-decoration: underline; text-decoration-color: #f2b84a; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.drvHint .why { margin-top: 3px; font-size: 13px; line-height: 1.35; color: #c9ad7a; }
+.fpsNote { flex-basis: 100%; margin-top: -4px; font-size: 13px; color: #dcc59c; }
+.fpsNote:empty { display: none; }
+@media (prefers-reduced-motion: reduce) { #drvBtn.attn { animation: none; color: #fff6d6; text-shadow: 0 0 1px rgba(255,255,255,1.00), 0 0 5px rgba(255,224,138,1.00), 0 0 10px rgba(255,200,74,1.00), 0 0 18px rgba(255,180,40,0.90); box-shadow: inset 0 2px 0 rgba(255,250,230,.75), inset 0 -3px 0 rgba(110,60,20,.35), inset 0 0 0 200px rgba(58,28,8,0.70), 0 2px 0 #1e0b03, 0 4px 8px rgba(0,0,0,.45); } }
+.noiseRow { margin-top: 16px; }
+.noiseRow[hidden] { display: none; }
+.noiseHead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.noiseVal { font: 700 15px/1.2 var(--fs); color: #ffd66a; text-shadow: 0 1px 0 #1e0b03; white-space: nowrap; }
+input.noise { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; margin: 8px 0 2px; cursor: pointer; --pf: 0;
+  background: linear-gradient(90deg, #e2a83a, #f6d47a) 13px 50% / calc((100% - 26px) * var(--pf)) 6px no-repeat,
+              linear-gradient(#1e0b03, #1e0b03) 13px 50% / calc(100% - 26px) 6px no-repeat; }
+input.noise::-webkit-slider-runnable-track { height: 10px; background: transparent; }
+input.noise::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -8px; border-radius: 50%;
+  border: 2px solid #5a3110; background: radial-gradient(circle at 35% 30%, #fff3c4, #e2b54a 45%, #9a6418 100%);
+  box-shadow: 0 2px 0 #1e0b03, 0 3px 6px rgba(0,0,0,.5); }
+input.noise:focus-visible { outline: 2px solid #ffd66a; outline-offset: 2px; border-radius: 8px; }
+.noiseScale { position: relative; height: 16px; margin: 0 13px; font-size: 12px; color: #b89a68; }
+.noiseScale span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.noiseScale span.first { transform: none; left: -13px; }
+.noiseScale span.last { transform: none; right: -13px; }
+.noiseHint { margin-top: 6px; font-size: 13px; line-height: 1.35; color: #c9ad7a; }
 </style>
 </head>
 <body>
@@ -207,6 +245,13 @@
             <button class="btn" id="vdOff" data-t="off"></button>
             <button class="btn" id="drvBtn" data-t="driver"></button>
           </div>
+          <div class="drvHint" id="drvHint" hidden><div class="act" id="drvAct"></div><div class="why" id="drvWhy"></div></div>
+          <div class="noiseRow" id="noiseRow" hidden>
+            <div class="noiseHead"><label class="lbl" for="noise" data-t="noiseLbl"></label><span class="noiseVal" id="noiseVal"></span></div>
+            <input type="range" id="noise" class="noise" min="0" max="7" step="1" value="2">
+            <div class="noiseScale"><span class="first" data-t="noiseStill"></span><span style="left: 28.57%">30</span><span style="left: 42.86%">60</span><span style="left: 71.43%">120</span><span class="last" data-t="noiseFrame"></span></div>
+            <div class="noiseHint" data-t="noiseHint"></div>
+          </div>
           <label for="mon" class="lbl" style="margin-top: 16px" data-t="show"></label>
           <div class="selwrap" style="margin-top: 8px"><select id="mon" class="slot sel"></select></div>
         </section>
@@ -222,9 +267,10 @@
           </div>
           <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 16px; font-size: 15px">
             <label for="fps" data-t="fps"></label>
-            <div class="selwrap" style="width: 92px"><select id="fps" class="slot sel"><option>60</option><option>45</option><option>30</option></select></div>
+            <div class="selwrap" style="width: 110px"><select id="fps" class="slot sel"></select></div>
             <label for="port" data-t="port"></label>
             <input id="port" class="slot" inputmode="numeric" maxlength="5" style="width: 84px">
+            <span class="fpsNote" id="fpsNote"></span>
           </div>
         </section>
       </div>
@@ -316,6 +362,49 @@ function toast(text) {
 // ---------------------------------------------------------------- rendering
 const kindName = m => T(m.virtual ? 'kindVirtual' : (m.primary ? 'kindMain' : 'kindDisplay'));
 const fullUrl = u => u + (S && S.settings.pin ? '?pin=' + S.settings.pin : '');
+
+// refresh-rate matching (1.3): what Auto does right now, and the "Driver…" hint
+function fpsNote(s, st, running) {
+  const r = s.rate || {}, hz = Math.max(0, ...s.sessions.map(d => d.hz || 0));
+  if (st.fps === 'auto') {
+    if (!running || !hz || !r.fps) return T('fpsNoteAutoIdle');
+    return r.displayHz ? T('fpsNoteAuto', { fps: r.fps, hz: r.displayHz }) : T('fpsNoteAutoPhys', { fps: r.fps });
+  }
+  return running && hz ? T('fpsNoteManual', { fps: Math.min(Number(st.fps), hz), hz }) : '';
+}
+// demo mode (1.3.1): how often the noise in the test picture changes
+const NOISE_STEPS = [0, 15, 30, 60, 90, 120, 144, -1];
+function drawNoise() {
+  const i = Number($('noise').value), n = NOISE_STEPS[i];
+  $('noise').style.setProperty('--pf', String(i / 7));
+  $('noiseVal').textContent = n < 0 ? T('noiseFrame') : n === 0 ? T('noiseStill') : T('noisePerSec', { n });
+}
+let drvAttnSince = 0, drvAttnSig = '';
+function drawDriverHint(attn) {
+  const btn = $('drvBtn'), box = $('drvHint');
+  if (!attn) {
+    btn.classList.remove('attn', 'calm');
+    btn.title = '';
+    box.hidden = true;
+    drvAttnSince = 0; drvAttnSig = '';
+    return;
+  }
+  if (!drvAttnSince) drvAttnSince = Date.now();
+  btn.classList.add('attn');
+  btn.classList.toggle('calm', Date.now() - drvAttnSince > 60000);   // a minute of pulsing, then a steady glow
+  btn.title = T('drvTitle');
+  const sig = JSON.stringify([lang, attn]);
+  if (sig !== drvAttnSig) {
+    drvAttnSig = sig;
+    const act = $('drvAct'), parts = T('drvHintAct', { hz: attn.hz, btn: '\u0001' }).split('\u0001');
+    act.textContent = '';
+    act.append(parts[0]);
+    const b = document.createElement('b'); b.textContent = T('driver'); act.append(b);
+    act.append(parts.slice(1).join(''));
+    $('drvWhy').textContent = T('drvHintWhy', { hz: attn.hz, have: attn.have });
+  }
+  box.hidden = false;
+}
 
 function setOptions(sel, items, value) {
   const sig = JSON.stringify(items);
@@ -413,7 +502,8 @@ function render(s, force) {
       li.innerHTML = '<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true" fill="none" stroke="#e9c870" stroke-width="1.6">' + icon + '</svg>' +
         '<div style="flex: 1; min-width: 0"><div class="ip"></div><div class="sub"></div></div><span class="pill"></span>';
       li.querySelector('.ip').textContent = d.ip;
-      li.querySelector('.sub').textContent = T('devLine', { kind: T('kind' + d.kind[0].toUpperCase() + d.kind.slice(1)), res: d.res });
+      li.querySelector('.sub').textContent = T('devLine', { kind: T('kind' + d.kind[0].toUpperCase() + d.kind.slice(1)), res: d.res }) +
+        (d.hz ? ', ' + T('hzShort', { hz: d.hz }) : '');
       const pill = li.querySelector('.pill');
       pill.textContent = T(d.mode === 'video' ? 'chipVideo' : 'chipImages');
       pill.classList.add(d.mode === 'video' ? 'red' : 'light');
@@ -440,6 +530,10 @@ function render(s, force) {
   $('vdOn').disabled = !(vd.state === 'standby' || (vd.state === 'ok' && devs.some(d => !d.on)));
   $('vdOff').disabled = !(vd.state === 'ok' && anyOn);
   $('drvBtn').disabled = vd.state === 'demo' || vd.state === 'winonly';
+  drawDriverHint(s.rate && s.rate.attn);
+  $('noiseRow').hidden = s.demoNoise === null || s.demoNoise === undefined;
+  if (!$('noiseRow').hidden && document.activeElement !== $('noise')) $('noise').value = String(s.demoNoise);
+  drawNoise();
   setOptions($('mon'), [['auto', T('optAuto')]].concat(s.monitors.map(m => [m.device, `${m.name} — ${m.w}×${m.h} (${kindName(m)})`])), st.monitor);
 
   // settings
@@ -447,7 +541,8 @@ function render(s, force) {
     if (document.activeElement !== el) el.checked = !!st[el.dataset.key];
   });
   $('encNote').textContent = s.enc ? `${s.enc.codec} · ${s.enc.desc}` : (s.encTried && running ? T('encNone') : '');
-  if (document.activeElement !== $('fps')) $('fps').value = String(st.fps);
+  setOptions($('fps'), [['auto', T('fpsAuto')]].concat([144, 120, 90, 60, 45, 30].map(n => [String(n), String(n)])), String(st.fps));
+  $('fpsNote').textContent = fpsNote(s, st, running);
   if (document.activeElement !== $('port')) $('port').value = String(st.port);
   $('fwBtn').disabled = $('folderBtn').disabled = !s.canOpen;
   $('version').textContent = T('version', { v: s.version.replace(/\.0$/, '') });
@@ -533,6 +628,7 @@ $('fwBtn').addEventListener('click', () => act('firewall'));
 $('folderBtn').addEventListener('click', () => act('folder'));
 $('mon').addEventListener('change', e => act('set', { key: 'monitor', value: e.target.value }));
 $('fps').addEventListener('change', e => act('set', { key: 'fps', value: e.target.value }));
+$('noise').addEventListener('input', e => { drawNoise(); act('demo_noise', { i: Number(e.target.value) }); });
 function setPort() {
   const v = $('port').value.trim();
   if (S && v !== String(S.settings.port)) act('set', { key: 'port', value: v });

@@ -29,11 +29,12 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 
 import win32
+import rates
 import video
 from capture import CaptureWorker, DemoProvider, WindowsProvider, resolve_target
 from encoder import TileEncoder, motion_fraction, pack_frame
 
-VERSION = '1.2.4'
+VERSION = '1.3.1'
 REFINE_DELAY = 0.4      # seconds of quiet before blurry regions are re-sent sharp
 VIDEO_IDLE = 0.5        # seconds of a still screen before leaving H.264 mode
 MAX_INFLIGHT = 2        # JPEG updates sent but not yet drawn by the client
@@ -126,6 +127,7 @@ class Session:
         self.force_full = False
         self.auto_fit_done = False
         self.client_res = None
+        self.hz = None              # refresh rate of the device's screen, measured in its browser
         self.update_screen(hello)
         self.ua = str(hello.get('ua') or '')[:200]
         self.touch = bool(hello.get('touch'))
@@ -150,6 +152,10 @@ class Session:
                 self.client_res = (int(round(sw * dpr)), int(round(sh * dpr)))
         except (KeyError, TypeError, ValueError):
             pass
+
+    def target_fps(self):
+        a = self.server.args
+        return rates.session_target(self.hz, a.fps_auto, a.fps)
 
     def video_wanted(self):
         return bool(self.video_on and not self.video_failed and self.server.video_codec
@@ -221,6 +227,8 @@ class Session:
     async def stats_loop(self):
         while True:
             await asyncio.sleep(1.0)
+            with contextlib.suppress(Exception):
+                self.server.apply_rates()    # cheap; also retries the refresh after a driver update
             c = self.counters
             now = time.monotonic()
             span = max(0.001, now - c['t'])
@@ -232,6 +240,10 @@ class Session:
                     'grabFps': round(worker.grab_fps, 1) if worker else 0,
                     'changeFps': round(worker.change_fps, 1) if worker else 0,
                     'grabMs': round(worker.grab_ms, 1) if worker else 0,
+                    'grabApi': worker.api if worker else '',
+                    'deviceHz': self.hz or 0,
+                    'targetFps': worker.fps if worker else 0,
+                    'displayHz': self.server.display_hz(self.geom),
                     'sentFps': round(c['frames'] / span, 1),
                     'mbps': round(c['bytes'] * 8 / span / 1e6, 2),
                     'encMs': round(1000 * c['enc'] / c['enc_n'], 1) if c['enc_n'] else 0,
@@ -265,10 +277,14 @@ class Session:
     async def _send_video_frame(self, st):
         """Encode and send one H.264 frame. False if the encoder is unusable."""
         srv, g = self.server, st.geom
-        if self.video is None or (self.video.width, self.video.height) != (g.width & ~1, g.height & ~1):
+        worker = srv.hub.workers.get(self.sub_key)
+        fps = worker.fps if worker else srv.args.fps
+        if self.video is None or (self.video.width, self.video.height, self.video.fps) != (g.width & ~1, g.height & ~1, fps):
+            if self.video is not None:
+                await self.close_video()
             self.video = video.H264Encoder(
-                srv.video_codec, g.width, g.height, srv.args.fps,
-                video.auto_bitrate(g.width, g.height, srv.args.bitrate))
+                srv.video_codec, g.width, g.height, fps,
+                video.auto_bitrate(g.width, g.height, srv.args.bitrate, fps))
             self.force_key = True
         force, self.force_key = self.force_key, False
         loop = asyncio.get_running_loop()
@@ -332,6 +348,7 @@ class Session:
                     hub.unsubscribe(self.sub_key, self)
                 self.sub_key = self.key
                 hub.subscribe(self.key, self)
+                srv.apply_rates()
                 self.geom, last_seq, status, prev_frame = None, None, None, None
                 if self.mode == 'video':
                     await self._leave_video(None)
@@ -371,6 +388,8 @@ class Session:
                 self.encoder.reset()
                 self.motion.reset()
                 last_seq, status, prev_frame = None, 'live', None
+                srv.forget_display(st.geom.device)     # new resolution: choose the refresh again
+                srv.apply_rates()
                 await self.send_json({'t': 'config', **st.geom.to_json(),
                                       'monitor': self.sub_key,
                                       'monitors': srv.monitors_json()})
@@ -457,6 +476,14 @@ class Session:
             asyncio.create_task(self.fit())
         elif t == 'lang':
             self.server.set_lang(data.get('lang'), source=self.peer)
+        elif t == 'hz':
+            hz = rates.round_hz(data.get('hz'))
+            if hz and hz != self.hz:
+                self.hz = hz
+                fps = self.target_fps()
+                event('client_hz', f'{self.peer}: device screen {hz} Hz, sending up to {fps} fps',
+                      ip=self.peer, hz=hz, fps=fps)
+                self.server.apply_rates()
 
     def handle_input(self, t, data):
         inj = self.server.provider.injector
@@ -546,6 +573,7 @@ class RiftScreenServer:
         self.https_port = None
         self.lang = 'en'
         self.on_lang = None           # callback(lang) from the window: save the setting
+        self.display = {}             # virtual display -> refresh-rate state (apply_rates)
 
     def set_lang(self, lang, source=None):
         """Change the interface language everywhere (loop thread). True if it changed."""
@@ -559,6 +587,96 @@ class RiftScreenServer:
             with contextlib.suppress(Exception):
                 self.on_lang(lang)
         return True
+
+    # ---- refresh-rate matching (1.3) ----------------------------------------
+    def apply_rates(self):
+        """Loop thread. Capture rate of each monitor = its fastest viewer (rates.py); the
+        virtual display gets a refresh rate that can deliver it."""
+        hub, a = self.hub, self.args
+        if hub is None:
+            return
+        groups = {}
+        for session in self.sessions:
+            if session.sub_key is not None:
+                groups.setdefault(session.sub_key, []).append(session)
+        for key, worker in list(hub.workers.items()):
+            viewers = groups.get(key, [])
+            fps = rates.worker_fps([v.target_fps() for v in viewers], a.fps_auto, a.fps)
+            if fps != worker.fps:
+                log.debug('capture %s: %d fps', key, fps)
+                worker.set_fps(fps)
+            geom = worker.state.geom
+            if geom is not None and geom.virtual and not geom.fallback:
+                measured = [v.target_fps() for v in viewers if v.hz] if a.fps_auto else []
+                self._want_display(geom.device, fps, measured)
+
+    def forget_display(self, device):
+        info = self.display.get(device)
+        if info is not None:
+            info['want'] = None
+
+    def display_hz(self, geom):
+        if geom is None or not geom.virtual or geom.fallback:
+            return 0
+        return self.display.get(geom.device, {}).get('hz', 0)
+
+    def rate_info(self):
+        """For the window (any thread): capture rate, virtual display refresh, driver hint."""
+        hub = self.hub
+        fps = max([w.fps for w in list(hub.workers.values())] or [0]) if hub else 0
+        infos = list(self.display.values())
+        hz = max([i['hz'] for i in infos] or [0])
+        attn = next((i['attn'] for i in infos if i.get('attn')), None)
+        return {'auto': bool(self.args.fps_auto), 'manual': self.args.fps, 'fps': fps,
+                'displayHz': hz, 'attn': attn}
+
+    def _want_display(self, device, fps, measured):
+        info = self.display.setdefault(device, {'want': None, 'hz': 0, 'avail': [], 'attn': None,
+                                                'busy': False, 'at': 0.0})
+        info['measured'] = measured
+        now = time.monotonic()
+        # retry now and then when the driver could not give enough: it may have been updated
+        short = info['hz'] < max(rates.DISPLAY_MIN, fps) - 1 and now - info['at'] > 5
+        if info['busy'] or (info['want'] == fps and not short):
+            self._update_attention(info)
+            return
+        info['want'], info['busy'], info['at'] = fps, True, now
+        fut = asyncio.get_running_loop().run_in_executor(None, self._set_display, device, fps)
+
+        def done(f):
+            info['busy'] = False
+            try:
+                info['avail'], info['hz'] = f.result()
+            except Exception:
+                log.exception('refresh rate of %s', device)
+            self._update_attention(info)
+        fut.add_done_callback(done)
+
+    def _update_attention(self, info):
+        attn = rates.driver_attention(info.get('measured') or [], info['avail'])
+        if attn and attn != info['attn']:
+            event('drv_need_hz', f'The device screen is {attn["hz"]} Hz, but the driver offers only '
+                  f'{attn["have"]} Hz. Press "Driver…" to add 90-144 Hz (once, needs administrator rights)',
+                  logging.WARNING, hz=attn['hz'], have=attn['have'])
+        info['attn'] = attn
+
+    def _set_display(self, device, fps):
+        """Worker thread: switch the virtual display to a refresh rate for `fps`."""
+        provider = self.provider
+        if not hasattr(provider, 'list_rates'):
+            return [], 0
+        avail = sorted(provider.list_rates(device))
+        cur = provider.current_rate(device)
+        target = rates.display_rate(fps, avail, cur)
+        if not target or target == cur:
+            return avail, cur
+        ok, msg = provider.set_rate(device, target)
+        if ok:
+            event('display_hz', f'Virtual display: {target} Hz (was {cur} Hz)', hz=target, was=cur)
+            return avail, target
+        event('display_hz_fail', f'Virtual display: {target} Hz not applied ({msg})', logging.WARNING,
+              hz=target, detail=msg)
+        return avail, cur
 
     def monitors_json(self):
         try:
@@ -641,6 +759,8 @@ class RiftScreenServer:
         finally:
             self.sessions.discard(session)
             event('client_off', f'{peer} disconnected', ip=peer)
+            with contextlib.suppress(Exception):
+                self.apply_rates()
         return ws
 
     async def on_startup(self, app):
@@ -764,7 +884,8 @@ def parse_args(argv=None):
     p.add_argument('--host', default='0.0.0.0', help='address to listen on')
     p.add_argument('--monitor', default='auto',
                    help='auto (virtual display), a number from --list or \\\\.\\DISPLAYn')
-    p.add_argument('--fps', type=int, default=60, help='capture rate (default 60)')
+    p.add_argument('--fps', default='auto',
+                   help='capture rate: auto (as fast as the device screen, up to 144) or 1-144')
     p.add_argument('--video', choices=('auto', 'always', 'off'), default='auto',
                    help='H.264 for motion: auto (video/scrolling), always, off')
     p.add_argument('--encoder', default='auto',
@@ -783,6 +904,8 @@ def parse_args(argv=None):
     p.add_argument('--match-client', action='store_true',
                    help="set the virtual display's resolution to the client screen at once")
     p.add_argument('--no-cursor', action='store_true', help='do not draw the cursor')
+    p.add_argument('--capture', choices=('auto', 'gdi'), default='auto',
+                   help='auto: DXGI Desktop Duplication, GDI when it is not available (default); gdi: always GDI')
     p.add_argument('--no-captureblt', action='store_true',
                    help='capture without CAPTUREBLT (if the cursor flickers on the PC)')
     p.add_argument('--keep-display', action='store_true',
@@ -796,7 +919,11 @@ def parse_args(argv=None):
     args = p.parse_args(argv)
     args.quality = max(1, min(95, args.quality))
     args.motion_quality = max(1, min(95, args.motion_quality))
-    args.fps = max(1, min(120, args.fps))
+    fps = rates.parse_fps(args.fps)
+    if fps is None:
+        p.error(f'--fps: use auto or a number, not {args.fps!r}')
+    args.fps_auto = fps == 'auto'
+    args.fps = 60 if args.fps_auto else fps
     args.tile = max(32, min(512, args.tile))
     return args
 
@@ -837,7 +964,8 @@ def create_provider(args):
     if not win32.IS_WINDOWS:
         raise SystemExit('Screen capture works only on Windows. To try it on this OS, run with --demo.')
     win32.set_dpi_awareness()
-    return WindowsProvider(draw_cursor=not args.no_cursor, captureblt=not args.no_captureblt)
+    return WindowsProvider(draw_cursor=not args.no_cursor, captureblt=not args.no_captureblt,
+                           method=args.capture)
 
 
 def prepare(args, provider, pin=None):

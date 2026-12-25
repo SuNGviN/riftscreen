@@ -225,19 +225,71 @@ def list_modes(device):
     return modes
 
 
-def set_resolution(device, width, height):
-    """Switch `device` to width x height. Returns (ok, message)."""
+def _current_mode(device):
     dm = w.DEVMODEW()
     dm.dmSize = sizeof(dm)
     if not w.EnumDisplaySettingsExW(device, w.ENUM_CURRENT_SETTINGS, byref(dm), 0):
+        return None
+    return dm
+
+
+def list_rates(device, width=None, height=None):
+    """Refresh rates (Hz) the driver offers at width x height (default: the current resolution)."""
+    if width is None:
+        dm = _current_mode(device)
+        if dm is None:
+            return set()
+        width, height = dm.dmPelsWidth, dm.dmPelsHeight
+    rates = set()
+    i = 0
+    while True:
+        dm = w.DEVMODEW()
+        dm.dmSize = sizeof(dm)
+        if not w.EnumDisplaySettingsExW(device, i, byref(dm), 0):
+            break
+        i += 1
+        if (dm.dmPelsWidth, dm.dmPelsHeight) == (width, height) and dm.dmBitsPerPel in (0, 32) \
+                and dm.dmDisplayFrequency > 1:
+            rates.add(int(dm.dmDisplayFrequency))
+    return rates
+
+
+def current_rate(device):
+    dm = _current_mode(device)
+    return int(dm.dmDisplayFrequency) if dm is not None else 0
+
+
+def set_rate(device, hz):
+    """Switch `device` to `hz` at its current resolution. Returns (ok, message)."""
+    dm = _current_mode(device)
+    if dm is None:
+        return False, 'could not read the current display mode'
+    if dm.dmDisplayFrequency == hz:
+        return True, f'already {hz} Hz'
+    dm.dmDisplayFrequency = hz
+    dm.dmFields = w.DM_PELSWIDTH | w.DM_PELSHEIGHT | w.DM_DISPLAYFREQUENCY
+    rc = w.ChangeDisplaySettingsExW(device, byref(dm), None, w.CDS_UPDATEREGISTRY, None)
+    if rc == w.DISP_CHANGE_SUCCESSFUL:
+        return True, f'{hz} Hz'
+    return False, f'Windows did not apply {hz} Hz: {w.DISP_CHANGE_MESSAGES.get(rc, rc)}'
+
+
+def set_resolution(device, width, height):
+    """Switch `device` to width x height, keeping its refresh rate when the new mode has it.
+    Returns (ok, message)."""
+    dm = _current_mode(device)
+    if dm is None:
         return False, 'could not read the current display mode'
     if (dm.dmPelsWidth, dm.dmPelsHeight) == (width, height):
         return True, f'The resolution is already {width}×{height}'
     if (width, height) not in list_modes(device):
         return False, f'The driver does not offer {width}×{height}'
+    hz = int(dm.dmDisplayFrequency)
     dm.dmPelsWidth = width
     dm.dmPelsHeight = height
     dm.dmFields = w.DM_PELSWIDTH | w.DM_PELSHEIGHT
+    if hz > 1 and hz in list_rates(device, width, height):
+        dm.dmFields |= w.DM_DISPLAYFREQUENCY
     rc = w.ChangeDisplaySettingsExW(device, byref(dm), None, w.CDS_UPDATEREGISTRY, None)
     if rc == w.DISP_CHANGE_SUCCESSFUL:
         return True, f'Resolution set to {width}×{height}'

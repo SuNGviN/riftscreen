@@ -30,3 +30,7 @@ jobs:
         run: python tools/test_window_size.py
       - name: Update notice logic
         run: python tools/test_updates.py
+      - name: DXGI grabber logic
+        run: python tools/test_dxgi_logic.py
+      - name: Refresh-rate matching logic
+        run: python tools/test_rates_logic.py

@@ -9,6 +9,7 @@ on other platforms the module still imports (used by the demo mode and tests).
 """
 import ctypes
 import sys
+import threading
 from ctypes import (POINTER, Structure, Union, c_int, c_int16, c_int32,
                     c_size_t, c_ssize_t, c_uint16, c_uint32, c_void_p)
 
@@ -41,6 +42,7 @@ SDC_APPLY = 0x00000080
 ENUM_CURRENT_SETTINGS = 0xFFFFFFFF
 DM_PELSWIDTH = 0x00080000
 DM_PELSHEIGHT = 0x00100000
+DM_DISPLAYFREQUENCY = 0x00400000
 CDS_UPDATEREGISTRY = 0x00000001
 CDS_SET_PRIMARY = 0x00000010
 DISP_CHANGE_FAILED = -1
@@ -295,6 +297,12 @@ if IS_WINDOWS:
     CloseHandle = _bind(kernel32, 'CloseHandle', BOOL, HANDLE)
     QueryFullProcessImageNameW = _bind(kernel32, 'QueryFullProcessImageNameW', BOOL,
                                        HANDLE, DWORD, ctypes.c_wchar_p, POINTER(DWORD))
+    GetCurrentProcess = _bind(kernel32, 'GetCurrentProcess', HANDLE)
+    GetCurrentThread = _bind(kernel32, 'GetCurrentThread', HANDLE)
+    SetThreadPriority = _bind(kernel32, 'SetThreadPriority', BOOL, HANDLE, c_int)
+    SetThreadExecutionState = _bind(kernel32, 'SetThreadExecutionState', DWORD, DWORD)
+    SetProcessInformation = _bind(kernel32, 'SetProcessInformation', BOOL, HANDLE, c_int,
+                                  c_void_p, DWORD, optional=True)     # Windows 8+
 
     CreateCompatibleDC = _bind(gdi32, 'CreateCompatibleDC', HANDLE, HANDLE)
     CreateDIBSection = _bind(gdi32, 'CreateDIBSection', HANDLE, HANDLE,
@@ -337,3 +345,54 @@ def _set_dpi_awareness():
         SetProcessDPIAware()
         return 'system'
     return 'unaware'
+
+
+# --------------------------------------------------------------------------
+# While streaming: keep Windows from slowing RiftScreen down
+# --------------------------------------------------------------------------
+class PROCESS_POWER_THROTTLING_STATE(Structure):
+    _fields_ = [('Version', DWORD), ('ControlMask', DWORD), ('StateMask', DWORD)]
+
+
+ProcessPowerThrottling = 4
+PROCESS_POWER_THROTTLING_EXECUTION_SPEED = 0x1
+PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION = 0x4
+ES_SYSTEM_REQUIRED, ES_DISPLAY_REQUIRED, ES_CONTINUOUS = 0x1, 0x2, 0x80000000
+THREAD_PRIORITY_NORMAL, THREAD_PRIORITY_ABOVE_NORMAL = 0, 1
+_streaming = 0
+_streaming_lock = threading.Lock()
+
+
+def _power_throttling(off):
+    """off=True: no EcoQoS / efficiency mode and full timer precision even when the
+    window is minimized (Windows 11 throttles minimized and background programs).
+    off=False: let Windows decide again."""
+    if not SetProcessInformation:
+        return
+    st = PROCESS_POWER_THROTTLING_STATE(1, 0, 0)
+    if off:
+        st.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION
+    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, ctypes.byref(st), ctypes.sizeof(st))
+
+
+def keep_streaming(on):
+    """Call with True when a capture thread starts and False when it ends (from that thread).
+    The capture thread gets a higher priority and keeps the PC and the display awake
+    (a sleeping display stops all capture); the process is exempt from power throttling
+    while any capture thread runs."""
+    global _streaming
+    if not IS_WINDOWS:
+        return
+    try:
+        if on:
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL)
+            SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)
+        else:
+            SetThreadExecutionState(ES_CONTINUOUS)
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL)
+        with _streaming_lock:
+            _streaming = max(0, _streaming + (1 if on else -1))
+            if (on and _streaming == 1) or (not on and _streaming == 0):
+                _power_throttling(on)
+    except OSError:
+        pass
