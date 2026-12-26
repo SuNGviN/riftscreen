@@ -1,3 +1,7 @@
+## RiftScreen 1.3.4
+
+- After an update, the page on the device always loads the new scripts and translations. Before, a browser could keep the previous ones for up to a day, and new texts showed up as raw keys.
+
 ## RiftScreen 1.3.3
 
 - **"Smooth video is off" hint on the device.** Browsers allow H.264 only on secure pages, so a device that opened the plain `http://` link got JPEG pictures: fewer frames and several times more Wi-Fi traffic. Now such a device shows a card that explains it and switches to the secure link in one tap; the PC window marks the device "no smooth video (http)".
@@ -5,7 +9,7 @@
 
 ## RiftScreen 1.3.2
 
-- **Diagnostic build for testers.** A separate build (*Actions → Diagnostic build*, never published as a release) writes the statistics of every second — capture, encoding, network and what the device actually shows — to a CSV file, and a summary with frame-rate dips and the stage that held them back. The regular build is unchanged.
+- **Diagnostics.** RiftScreen can write the statistics of every second — capture, encoding, network and what the device actually shows — to a CSV file, plus a summary with frame-rate dips and the stage that held them back. It is off by default: to turn it on, put an empty file named `diag.flag` next to `RiftScreen.exe` (or start `RiftScreen.exe --diag`); delete the file to turn it off. The files go to the `stats` folder inside the program's data folder and never leave your PC. Testers can also get a ready diagnostic build: *Actions → Diagnostic build*.
 
 ## RiftScreen 1.3.1
 

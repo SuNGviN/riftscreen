@@ -18,6 +18,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import secrets
 import socket
 import sys
@@ -34,7 +35,7 @@ import video
 from capture import CaptureWorker, DemoProvider, WindowsProvider, resolve_target
 from encoder import TileEncoder, motion_fraction, pack_frame
 
-VERSION = '1.3.3'
+VERSION = '1.3.4'
 REFINE_DELAY = 0.4      # seconds of quiet before blurry regions are re-sent sharp
 VIDEO_IDLE = 0.5        # seconds of a still screen before leaving H.264 mode
 MAX_INFLIGHT = 2        # JPEG updates sent but not yet drawn by the client
@@ -712,8 +713,13 @@ class RiftScreenServer:
 
     # ---- HTTP -------------------------------------------------------------
     async def index(self, request):
-        return web.FileResponse(WEB_DIR / 'index.html',
-                                headers={'Cache-Control': 'no-store'})
+        # /static/… links get ?v=<version>: after an update the browser fetches the new scripts and
+        # translations instead of keeping yesterday's for a day (1.3.4)
+        page = getattr(self, '_index_html', None)
+        if page is None:
+            text = (WEB_DIR / 'index.html').read_text('utf-8')
+            page = self._index_html = re.sub(r'((?:href|src)="/static/[^"?]+)"', rf'\1?v={VERSION}"', text)
+        return web.Response(text=page, content_type='text/html', headers={'Cache-Control': 'no-store'})
 
     async def static(self, request):
         name = request.match_info['name']
