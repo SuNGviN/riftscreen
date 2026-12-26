@@ -211,4 +211,9 @@ T = {
     'diagWhy_network': 'le réseau (Wi-Fi/LAN)',
     'diagWhy_device': 'l’appareil (décodeur, navigateur)',
     'diagWhy_unclear': 'incertain',
+    'c_secTitle': 'La vidéo fluide est désactivée',
+    'c_secText': 'La page a été ouverte avec un lien simple (http), et les navigateurs n’autorisent la vidéo H.264 que sur les pages sécurisées. L’écran arrive maintenant en images : moins d’images par seconde et plusieurs fois plus de trafic Wi-Fi.',
+    'c_secLater': 'Pas maintenant',
+    'c_secGo': 'Activer la vidéo fluide',
+    'devNoVideoHttp': 'sans vidéo fluide (http)',
 }

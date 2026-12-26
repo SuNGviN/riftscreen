@@ -211,4 +211,9 @@ T = {
     'diagWhy_network': 'la rete (Wi-Fi/LAN)',
     'diagWhy_device': 'il dispositivo (decoder, browser)',
     'diagWhy_unclear': 'non chiaro',
+    'c_secTitle': 'Il video fluido è spento',
+    'c_secText': 'La pagina è stata aperta con un link semplice (http) e i browser consentono il video H.264 solo sulle pagine sicure. Ora lo schermo arriva come immagini: meno fotogrammi al secondo e molto più traffico Wi-Fi.',
+    'c_secLater': 'Non ora',
+    'c_secGo': 'Attiva il video fluido',
+    'devNoVideoHttp': 'senza video fluido (http)',
 }

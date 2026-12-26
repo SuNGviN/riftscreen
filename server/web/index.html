@@ -60,6 +60,17 @@
            pointer-events: none; white-space: pre-line; border: 3px solid transparent; border-radius: 8px;
            background: radial-gradient(ellipse at 50% 35%, rgba(0,0,0,0) 45%, rgba(25,8,0,.55)) padding-box, var(--leather) padding-box, var(--gold-edge) border-box;
            box-shadow: 0 0 0 2px #1e0b03, 0 8px 18px rgba(0,0,0,.55); }
+  /* 1.3.3: "Smooth video is off" card when the page was opened over plain http */
+  #secureCard { position: fixed; top: 26px; left: 50%; z-index: 8; transform: translateX(-50%); width: min(560px, calc(100vw - 24px));
+    padding: 16px 20px; border: 2px solid #5a3110; border-radius: 8px; background: var(--parch); color: #3a1a08;
+    box-shadow: 0 0 0 1px #d4a23e, 0 0 0 3px #1e0b03, 0 12px 28px rgba(0,0,0,.6); }
+  #secureCard[hidden] { display: none; }
+  #secureCard .head { display: flex; align-items: center; gap: 10px; font: 700 18px/1.2 var(--fh); color: #7a1608; letter-spacing: .03em; }
+  #secureCard .amber { width: 14px; height: 14px; border-radius: 50%; flex: none;
+    background: radial-gradient(circle at 35% 30%, #fff3c4, #f0a830 45%, #8a4a08); box-shadow: 0 0 0 2px #5a3110, 0 0 6px rgba(240,168,48,.7); }
+  #secureCard .txt { margin: 8px 0 14px; font-size: 15px; line-height: 1.4; }
+  #secureCard .row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+  #secureCard .btn { font-size: 14px; }
   #statsTitle { font: 700 14px/1.2 var(--fh); color: #f0d27c; letter-spacing: .06em; margin-bottom: 4px; }
   #statsMore { color: #e6d2a8; font-size: 12px; }
   @media (max-width: 600px) { #toolbar .btn { padding: 0 9px; font-size: 12px; } #monitorSel { width: 150px; } }
@@ -96,6 +107,11 @@
   <div id="ovLang"></div>
 </div>
 <div id="banner" hidden></div>
+<div id="secureCard" role="alert" hidden>
+  <div class="head"><span class="amber"></span><span data-t="c_secTitle"></span></div>
+  <div class="txt" data-t="c_secText"></div>
+  <div class="row"><button class="btn" id="secLater" data-t="c_secLater"></button><button class="btn red" id="secGo" data-t="c_secGo"></button></div>
+</div>
 <div class="toast" id="toast" hidden></div>
 <div id="stats" hidden><div id="statsTitle"></div><div id="statsBody"></div><div id="statsMore"></div></div>
 <div class="modal" id="dialog" hidden>
@@ -351,7 +367,8 @@ function connect() {
   ws.onopen = () => {
     state.retry = 0;
     send({ t: 'hello', pin: state.pin, monitor: state.monitor, ...screenSize(), touch: navigator.maxTouchPoints > 1,
-           video: state.videoCapable && state.videoPref, ua: navigator.userAgent.slice(0, 160) });
+           video: state.videoCapable && state.videoPref, ua: navigator.userAgent.slice(0, 160),
+           secure: window.isSecureContext, h264: !!state.videoCapable });
   };
   ws.onmessage = ev => {
     const data = ev.data;
@@ -480,6 +497,7 @@ async function onFrame(buf) {
     if (state.firstFrame && state.live) {
       state.firstFrame = false;
       if (!$('overlay').hidden) { hideOverlay(); showToolbar(4000); }
+      maybeSecureCard();
     }
   } finally {
     send({ t: 'ack', seq });          // always ack, or the server stops sending
@@ -512,10 +530,11 @@ setInterval(() => {
     const d = vid.decoder;
     send({ t: 'cstats', fps: Number(state.lastStats.fps), mbps: Number(state.lastStats.mbps),
            decode: Number(state.lastStats.decode), vin: Math.round(vid.n.chunks / dt), vshown: Math.round(vid.n.outputs / dt),
-           skipped: vid.n.skipped, errors: vid.errors, queue: d ? d.decodeQueueSize : 0, sw: vid.software });
+           skipped: vid.n.skipped, errors: vid.errors, queue: d ? d.decodeQueueSize : 0, sw: vid.software,
+           vdec: vid.n.decN ? Math.round(vid.n.decMs / vid.n.decN * 10) / 10 : null });
   }
   s.frames = s.bytes = s.tiles = s.decodeMs = s.vframes = 0;
-  vid.n = { chunks: 0, keys: 0, skipped: 0, outputs: 0 };
+  vid.n = { chunks: 0, keys: 0, skipped: 0, outputs: 0, decMs: 0, decN: 0 };
   s.last = now;
 }, 1000);
 
@@ -719,7 +738,7 @@ $('pinForm').addEventListener('submit', e => {
 const VIDEO_CODEC = 'avc1.640033';
 const vid = { decoder: null, needKey: true, pending: false, lastKeyReq: 0, errors: 0,
               software: false, sinceOutput: 0, lastError: '',
-              n: { chunks: 0, keys: 0, skipped: 0, outputs: 0 } };
+              n: { chunks: 0, keys: 0, skipped: 0, outputs: 0, decMs: 0, decN: 0 }, sent: new Map() };
 
 async function detectVideo() {
   if (!window.isSecureContext || typeof VideoDecoder === 'undefined') return false;
@@ -746,6 +765,8 @@ function videoDecoder() {
       try { ctx.drawImage(frame, 0, 0); } finally { frame.close(); }
       state.stats.vframes++;
       vid.n.outputs++;
+      const t0 = vid.sent.get(frame.timestamp);      // diagnostics: time inside the decoder
+      if (t0 !== undefined) { vid.n.decMs += performance.now() - t0; vid.n.decN++; vid.sent.delete(frame.timestamp); }
       vid.sinceOutput = 0;
     },
     error: err => {
@@ -779,6 +800,7 @@ async function onVideo(buf) {
     if (key) vid.n.keys++;
     let dec = videoDecoder();
     if (vid.needKey && !key) { vid.n.skipped++; requestKey(); return; }
+    if (state.diag) { vid.sent.set(seq, performance.now()); if (vid.sent.size > 120) vid.sent.clear(); }
     dec.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: seq, data: new Uint8Array(buf, 10) }));
     vid.needKey = false;
     vid.pending = true;
@@ -849,6 +871,21 @@ function showDialog(title, text, okLabel, onOk) {
   $('dlgOk').onclick = () => { $('dialog').hidden = true; onOk(); };
   $('dlgCancel').onclick = () => { $('dialog').hidden = true; };
 }
+// Plain http: the browser keeps H.264 to secure pages, so the screen comes as JPEG pictures.
+// Offer the https page once; "Not now" is remembered for a week.
+const SECURE_LATER_DAYS = 7;
+function maybeSecureCard() {
+  if (window.isSecureContext || !secureUrl() || state.secureCardShown) return;
+  if (Date.now() - store.get('secureLater', 0) < SECURE_LATER_DAYS * 864e5) return;
+  state.secureCardShown = true;
+  $('secureCard').hidden = false;
+}
+$('secLater').addEventListener('click', () => { $('secureCard').hidden = true; store.set('secureLater', Date.now()); });
+$('secGo').addEventListener('click', () => {
+  $('secureCard').hidden = true;
+  const url = secureUrl();
+  showDialog(T('c_httpsTitle'), T('c_httpsText'), T('c_go'), () => { location.href = url; });
+});
 $('videoBtn').addEventListener('click', () => {
   if (state.videoCapable) {
     state.videoPref = !state.videoPref;

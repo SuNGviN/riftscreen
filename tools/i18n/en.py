@@ -214,4 +214,9 @@ T = {
     'diagWhy_network': 'network (Wi-Fi/LAN)',
     'diagWhy_device': 'the device (decoder, browser)',
     'diagWhy_unclear': 'unclear',
+    'c_secTitle': 'Smooth video is off',
+    'c_secText': 'The page was opened with a plain link (http), and browsers allow H.264 video only on secure pages. The screen now comes as pictures: fewer frames per second and several times more Wi-Fi traffic.',
+    'c_secLater': 'Not now',
+    'c_secGo': 'Turn on smooth video',
+    'devNoVideoHttp': 'no smooth video (http)',
 }

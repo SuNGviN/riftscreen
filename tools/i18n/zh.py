@@ -211,4 +211,9 @@ T = {
     'diagWhy_network': '网络（Wi-Fi/LAN）',
     'diagWhy_device': '设备（解码器、浏览器）',
     'diagWhy_unclear': '不确定',
+    'c_secTitle': '流畅视频已关闭',
+    'c_secText': '页面是通过普通链接（http）打开的，而浏览器只在安全页面上允许 H.264 视频。现在屏幕以图片方式传输：每秒帧数更少，Wi-Fi 流量多出数倍。',
+    'c_secLater': '暂不',
+    'c_secGo': '开启流畅视频',
+    'devNoVideoHttp': '无流畅视频（http）',
 }
