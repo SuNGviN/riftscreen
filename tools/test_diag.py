@@ -39,11 +39,13 @@ rec.record('192.168.1.42', server(encMs=25, sentFps=35), {'fps': 34})          #
 rec.record('192.168.1.42', server(sentFps=40), {'fps': 38})                    # network: changed 60, sent 40
 rec.record('192.168.1.42', server(), {'fps': 30, 'queue': 3})                  # device
 rec.record('192.168.1.42', server(grabFps=36, grabMs=26, changeFps=45, sentFps=36), {'fps': 35})   # capture
+rec.record('192.168.1.42', server(mode='tiles', grabFps=75, grabMs=6, changeFps=75, encMs=6, sentFps=40),
+           {'fps': 38, 'h264': 'no (http)'})                                    # DXGI few frames: not capture
 rec.record('192.168.1.42', server(changeFps=2, sentFps=2), {'fps': 2})         # still screen: no dip
 rec.close()
 
 rows = [r for r in csv.DictReader(l for l in open(rec.path, encoding='utf-8-sig') if not l.startswith('#'))]
-check('25 rows', len(rows) == 25)
+check('26 rows', len(rows) == 26)
 check('header info', '# riftscreen: 1.3.2-diag' in rec.path.read_text('utf-8-sig'))
 check('device line', '# device 192.168.1.42: Mozilla/5.0 test' in rec.path.read_text('utf-8-sig'))
 check('no dip normal', rows[0]['dip'] == '0')
@@ -51,9 +53,11 @@ check('encoder', rows[20]['bottleneck'] == 'encoder')
 check('network', rows[21]['bottleneck'] == 'network')
 check('device', rows[22]['bottleneck'] == 'device')
 check('capture', rows[23]['bottleneck'] == 'capture')
-check('still is no dip', rows[24]['dip'] == '0')
+check('dxgi few frames is not capture', rows[24]['bottleneck'] == 'network')
+check('still is no dip', rows[25]['dip'] == '0')
 text = rec.summary_path.read_text('utf-8')
-check('summary dips', 'dips below 70 % of the target: 4 s' in text)
+check('summary dips', 'dips below 70 % of the target: 5 s' in text)
+check('summary h264 http', 'opened over plain http' in text)
 check('summary table', 'shown on device, fps' in text and 'capture, ms' in text)
 check('summary why', 'likely held back by:' in text)
 print(f'ok: {n} diagnostics checks')

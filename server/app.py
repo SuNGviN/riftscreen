@@ -481,7 +481,10 @@ class App:
         if srv is not None:
             for x in list(srv.sessions):
                 res = '×'.join(map(str, x.client_res)) if x.client_res else '?'
+                no_video = 'http' if (srv.video_codec and not getattr(x, 'h264', True)
+                                      and not getattr(x, 'secure', True)) else ''
                 sessions.append({'ip': x.peer, 'res': res, 'mode': x.mode, 'hz': getattr(x, 'hz', None) or 0,
+                                 'noVideo': no_video,
                                  'kind': device_kind(getattr(x, 'ua', ''), getattr(x, 'touch', False))})
         urls = []
         enc = None

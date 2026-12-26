@@ -211,4 +211,9 @@ T = {
     'diagWhy_network': 'ネットワーク（Wi-Fi/LAN）',
     'diagWhy_device': 'デバイス（デコーダー、ブラウザー）',
     'diagWhy_unclear': '不明',
+    'c_secTitle': 'スムーズ動画はオフです',
+    'c_secText': 'このページは通常のリンク（http）で開かれていますが、ブラウザーは安全なページでのみ H.264 動画を許可します。現在、画面は画像として送られています：フレームレートが下がり、Wi-Fi の通信量が数倍になります。',
+    'c_secLater': '今はしない',
+    'c_secGo': 'スムーズ動画をオンにする',
+    'devNoVideoHttp': 'スムーズ動画なし（http）',
 }

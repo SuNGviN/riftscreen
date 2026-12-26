@@ -211,4 +211,9 @@ T = {
     'diagWhy_network': 'Netzwerk (WLAN/LAN)',
     'diagWhy_device': 'das Gerät (Decoder, Browser)',
     'diagWhy_unclear': 'unklar',
+    'c_secTitle': 'Flüssiges Video ist aus',
+    'c_secText': 'Die Seite wurde über einen einfachen Link (http) geöffnet, und Browser erlauben H.264-Video nur auf sicheren Seiten. Der Bildschirm kommt jetzt als Einzelbilder: weniger Bilder pro Sekunde und ein Mehrfaches an WLAN-Verkehr.',
+    'c_secLater': 'Nicht jetzt',
+    'c_secGo': 'Flüssiges Video einschalten',
+    'devNoVideoHttp': 'kein flüssiges Video (http)',
 }

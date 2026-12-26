@@ -162,6 +162,7 @@ input.noise:focus-visible { outline: 2px solid #ffd66a; outline-offset: 2px; bor
   text-shadow: 0 1px 0 #2a0302; }
 .diagBadge[hidden] { display: none; }
 #log .diag { color: #2f5a14; }
+#devs .noVideo { color: #ff8a6a; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -508,8 +509,13 @@ function render(s, force) {
       li.innerHTML = '<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true" fill="none" stroke="#e9c870" stroke-width="1.6">' + icon + '</svg>' +
         '<div style="flex: 1; min-width: 0"><div class="ip"></div><div class="sub"></div></div><span class="pill"></span>';
       li.querySelector('.ip').textContent = d.ip;
-      li.querySelector('.sub').textContent = T('devLine', { kind: T('kind' + d.kind[0].toUpperCase() + d.kind.slice(1)), res: d.res }) +
+      const sub = li.querySelector('.sub');
+      sub.textContent = T('devLine', { kind: T('kind' + d.kind[0].toUpperCase() + d.kind.slice(1)), res: d.res }) +
         (d.hz ? ', ' + T('hzShort', { hz: d.hz }) : '');
+      if (d.noVideo) {                      // the device opened plain http: no H.264 there
+        sub.append(', ');
+        const w = document.createElement('span'); w.className = 'noVideo'; w.textContent = T('devNoVideoHttp'); sub.append(w);
+      }
       const pill = li.querySelector('.pill');
       pill.textContent = T(d.mode === 'video' ? 'chipVideo' : 'chipImages');
       pill.classList.add(d.mode === 'video' ? 'red' : 'light');

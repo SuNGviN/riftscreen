@@ -18,6 +18,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import secrets
 import socket
 import sys
@@ -34,7 +35,7 @@ import video
 from capture import CaptureWorker, DemoProvider, WindowsProvider, resolve_target
 from encoder import TileEncoder, motion_fraction, pack_frame
 
-VERSION = '1.3.2'
+VERSION = '1.3.4'
 REFINE_DELAY = 0.4      # seconds of quiet before blurry regions are re-sent sharp
 VIDEO_IDLE = 0.5        # seconds of a still screen before leaving H.264 mode
 MAX_INFLIGHT = 2        # JPEG updates sent but not yet drawn by the client
@@ -132,6 +133,9 @@ class Session:
         self.update_screen(hello)
         self.ua = str(hello.get('ua') or '')[:200]
         self.touch = bool(hello.get('touch'))
+        # 1.3.3: can this page decode H.264? Over plain http the browser does not allow it.
+        self.secure = hello.get('secure') is not False
+        self.h264 = bool(hello.get('h264'))
         self.pressed_buttons = set()
         self.pressed_keys = set()
         # smooth video (H.264)
@@ -487,7 +491,8 @@ class Session:
         elif t == 'cstats':
             if self.server.diag is not None:
                 self.cstats = {k: data.get(k) for k in ('fps', 'mbps', 'decode', 'vin', 'vshown',
-                                                         'skipped', 'errors', 'queue', 'sw')}
+                                                         'skipped', 'errors', 'queue', 'sw', 'vdec')}
+                self.cstats['h264'] = 'yes' if self.h264 else ('no (http)' if not self.secure else 'no (browser)')
         elif t == 'hz':
             hz = rates.round_hz(data.get('hz'))
             if hz and hz != self.hz:
@@ -708,8 +713,13 @@ class RiftScreenServer:
 
     # ---- HTTP -------------------------------------------------------------
     async def index(self, request):
-        return web.FileResponse(WEB_DIR / 'index.html',
-                                headers={'Cache-Control': 'no-store'})
+        # /static/… links get ?v=<version>: after an update the browser fetches the new scripts and
+        # translations instead of keeping yesterday's for a day (1.3.4)
+        page = getattr(self, '_index_html', None)
+        if page is None:
+            text = (WEB_DIR / 'index.html').read_text('utf-8')
+            page = self._index_html = re.sub(r'((?:href|src)="/static/[^"?]+)"', rf'\1?v={VERSION}"', text)
+        return web.Response(text=page, content_type='text/html', headers={'Cache-Control': 'no-store'})
 
     async def static(self, request):
         name = request.match_info['name']

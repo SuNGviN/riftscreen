@@ -24,7 +24,7 @@ COLUMNS = [
     'grab_fps', 'grab_ms', 'grab_api', 'changed_fps', 'enc_ms', 'enc_pending',
     'sent_fps', 'mbps',
     'shown_fps', 'client_mbps', 'decode_ms', 'video_in_fps', 'video_shown_fps',
-    'skipped', 'errors', 'queue', 'sw_decoder',
+    'skipped', 'errors', 'queue', 'sw_decoder', 'h264',
     'dip', 'bottleneck',
 ]
 DIP_SHARE = 0.7        # a second counts as a dip below 70 % of the target...
@@ -76,7 +76,9 @@ def bottleneck(row):
     """Which stage most likely held a second back: capture, encoder, network or device."""
     target = row['target_fps'] or 60
     period_ms = 1000.0 / target
-    if row['grab_fps'] and row['grab_fps'] < target * 0.8 or row['grab_ms'] > period_ms * 0.8:
+    # DXGI hands out a frame only when the screen changed: few captured frames can simply mean the
+    # programs on the PC drew few. Capture is to blame when it is slow, or when GDI falls behind.
+    if row['grab_ms'] > period_ms * 0.8 or (row['grab_api'] == 'GDI' and row['grab_fps'] < target * 0.8):
         return 'capture'
     if row['enc_ms'] > period_ms * 0.8 or row['enc_pending'] > 2:
         return 'encoder'
@@ -131,10 +133,12 @@ class Recorder:
             'enc_ms': server.get('encMs', 0), 'enc_pending': server.get('encPending', 0),
             'sent_fps': server.get('sentFps', 0), 'mbps': server.get('mbps', 0),
             'shown_fps': _num(c.get('fps')), 'client_mbps': _num(c.get('mbps')),
-            'decode_ms': _num(c.get('decode')), 'video_in_fps': _num(c.get('vin')),
+            'decode_ms': _num(c.get('vdec') if server.get('mode') == 'video' and c.get('vdec') is not None
+                              else c.get('decode')),
+            'video_in_fps': _num(c.get('vin')),
             'video_shown_fps': _num(c.get('vshown')), 'skipped': _num(c.get('skipped')) or 0,
             'errors': _num(c.get('errors')) or 0, 'queue': _num(c.get('queue')) or 0,
-            'sw_decoder': 1 if c.get('sw') else 0,
+            'sw_decoder': 1 if c.get('sw') else 0, 'h264': c.get('h264', ''),
         }
         target = row['target_fps'] or 0
         shown = row['shown_fps'] if row['shown_fps'] is not None else row['sent_fps']
@@ -222,6 +226,14 @@ def summary(rows, info, seconds, clients=None):
                 counts[r['bottleneck']] = counts.get(r['bottleneck'], 0) + 1
             out.append('likely held back by: ' + ', '.join(f'{k} {v} s' for k, v in
                                                           sorted(counts.items(), key=lambda kv: -kv[1])))
+        states = list(dict.fromkeys(r['h264'] for r in rs if r.get('h264')))   # in order, each once
+        words = {'yes': 'yes',
+                 'no (http)': 'NO — the page was opened over plain http; press "Smooth video…" on the device '
+                              '(https link) to get H.264',
+                 'no (browser)': 'no — this browser cannot decode H.264'}
+        for state in states:
+            n = sum(r.get('h264') == state for r in rs)
+            out.append(f'H.264 on the device: {words.get(state, state)}' + (f' ({n} s)' if len(states) > 1 else ''))
         errs = sum(r['errors'] or 0 for r in rs[-1:])
         skipped = sum(r['skipped'] or 0 for r in rs)
         out.append(f'decoder errors: {errs}, skipped frames: {skipped}, software decoder: '
