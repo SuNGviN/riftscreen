@@ -34,3 +34,5 @@ jobs:
         run: python tools/test_dxgi_logic.py
       - name: Refresh-rate matching logic
         run: python tools/test_rates_logic.py
+      - name: Diagnostics recorder
+        run: python tools/test_diag.py

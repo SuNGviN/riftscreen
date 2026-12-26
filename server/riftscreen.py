@@ -34,7 +34,7 @@ import video
 from capture import CaptureWorker, DemoProvider, WindowsProvider, resolve_target
 from encoder import TileEncoder, motion_fraction, pack_frame
 
-VERSION = '1.3.1'
+VERSION = '1.3.2'
 REFINE_DELAY = 0.4      # seconds of quiet before blurry regions are re-sent sharp
 VIDEO_IDLE = 0.5        # seconds of a still screen before leaving H.264 mode
 MAX_INFLIGHT = 2        # JPEG updates sent but not yet drawn by the client
@@ -128,6 +128,7 @@ class Session:
         self.auto_fit_done = False
         self.client_res = None
         self.hz = None              # refresh rate of the device's screen, measured in its browser
+        self.cstats = None          # diagnostic build: the device's own statistics of the last second
         self.update_screen(hello)
         self.ua = str(hello.get('ua') or '')[:200]
         self.touch = bool(hello.get('touch'))
@@ -196,6 +197,7 @@ class Session:
             'monitor': self.key, 'input': srv.allow_input, 'clientRes': self.client_res,
             'video': ({'codec': srv.video_codec, 'desc': srv.video_desc,
                        'httpsPort': srv.https_port} if srv.video_codec else None),
+            'diag': srv.diag is not None,
         })
         tasks = [asyncio.create_task(self.sender()), asyncio.create_task(self.stats_loop())]
         try:
@@ -234,7 +236,7 @@ class Session:
             span = max(0.001, now - c['t'])
             worker = self.server.hub.workers.get(self.sub_key)
             with contextlib.suppress(ConnectionError, RuntimeError):
-                await self.send_json({
+                await self.send_json(stats := {
                     't': 'stats', 'mode': self.mode,
                     'codec': self.server.video_codec if self.mode == 'video' else 'jpeg',
                     'grabFps': round(worker.grab_fps, 1) if worker else 0,
@@ -249,6 +251,12 @@ class Session:
                     'encMs': round(1000 * c['enc'] / c['enc_n'], 1) if c['enc_n'] else 0,
                     'encPending': self.video.pending if (self.video and self.mode == 'video') else 0,
                 })
+                diag = self.server.diag
+                if diag is not None:
+                    with contextlib.suppress(Exception):
+                        diag.client(self.peer, self.ua)
+                        diag.record(self.peer, stats, self.cstats)
+                    self.cstats = None
             self.counters = {'frames': 0, 'bytes': 0, 'enc': 0.0, 'enc_n': 0, 't': now}
 
     async def sender(self):
@@ -476,6 +484,10 @@ class Session:
             asyncio.create_task(self.fit())
         elif t == 'lang':
             self.server.set_lang(data.get('lang'), source=self.peer)
+        elif t == 'cstats':
+            if self.server.diag is not None:
+                self.cstats = {k: data.get(k) for k in ('fps', 'mbps', 'decode', 'vin', 'vshown',
+                                                         'skipped', 'errors', 'queue', 'sw')}
         elif t == 'hz':
             hz = rates.round_hz(data.get('hz'))
             if hz and hz != self.hz:
@@ -574,6 +586,7 @@ class RiftScreenServer:
         self.lang = 'en'
         self.on_lang = None           # callback(lang) from the window: save the setting
         self.display = {}             # virtual display -> refresh-rate state (apply_rates)
+        self.diag = None              # diagnostic build: diag.Recorder writing the statistics
 
     def set_lang(self, lang, source=None):
         """Change the interface language everywhere (loop thread). True if it changed."""
@@ -765,6 +778,13 @@ class RiftScreenServer:
 
     async def on_startup(self, app):
         self.hub = CaptureHub(self.provider, self.args.fps, asyncio.get_running_loop())
+        if getattr(self.args, 'diag', None):
+            try:
+                import diag
+                self.diag = diag.Recorder(self.args.diag, self.provider, VERSION + '-diag',
+                                          'demo' if self.args.demo else 'screen')
+            except Exception:
+                log.exception('diagnostics')
 
     async def on_shutdown(self, app):
         print('\nStopping: disconnecting clients and closing the video encoder (a couple of seconds)…', flush=True)
@@ -779,6 +799,9 @@ class RiftScreenServer:
     async def on_cleanup(self, app):
         if self.hub:
             await asyncio.get_running_loop().run_in_executor(None, self.hub.stop_all)
+        if self.diag is not None:
+            self.diag.close()
+            self.diag = None
 
     def request_stop(self):
         """Thread-safe: ask serve() to shut down."""
@@ -915,6 +938,7 @@ def parse_args(argv=None):
     p.add_argument('--demo', action='store_true', help='test pattern instead of the screen')
     p.add_argument('--demo-size', type=parse_size, default=(1280, 720), help='demo screen size')
     p.add_argument('--no-qr', action='store_true', help='do not print a QR code')
+    p.add_argument('--diag', metavar='DIR', help='diagnostics: write the statistics of every second to DIR')
     p.add_argument('-v', '--verbose', action='store_true', help='verbose log')
     args = p.parse_args(argv)
     args.quality = max(1, min(95, args.quality))

@@ -157,6 +157,11 @@ input.noise:focus-visible { outline: 2px solid #ffd66a; outline-offset: 2px; bor
 .noiseScale span.first { transform: none; left: -13px; }
 .noiseScale span.last { transform: none; right: -13px; }
 .noiseHint { margin-top: 6px; font-size: 13px; line-height: 1.35; color: #c9ad7a; }
+.diagBadge { margin-left: 10px; padding: 4px 12px 5px; font: 700 13px/1 'Cormorant SC', Georgia, serif; letter-spacing: .12em; color: #fbe7a6; white-space: nowrap;
+  background: linear-gradient(rgba(0,0,0,.05), rgba(40,0,0,.35)), url(/static/red-leather.jpg) center/256px; border: 1px solid #e2b54a; border-radius: 4px;
+  text-shadow: 0 1px 0 #2a0302; }
+.diagBadge[hidden] { display: none; }
+#log .diag { color: #2f5a14; }
 </style>
 </head>
 <body>
@@ -166,6 +171,7 @@ input.noise:focus-visible { outline: 2px solid #ffd66a; outline-offset: 2px; bor
   <div class="titlebar">
     <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke-width="1.6" stroke-linejoin="round"><rect x="1.5" y="3" width="13" height="9" rx="1.5" fill="#4c8dff" stroke="#f0d27c"/><rect x="9.5" y="9" width="13" height="9" rx="1.5" fill="#34c778" stroke="#f0d27c"/><path d="M14 21h4M16 18v3" stroke="#f0d27c"/></svg>
     <span class="name">RiftScreen</span>
+    <span class="diagBadge" id="diagBadge" data-t="diagBadge" hidden></span>
     <span style="flex: 1; align-self: stretch"></span>
     <button class="btn icon-btn" id="updBtn" hidden><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="#3a1a08" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11.5V3M3.5 6.5L7 3l3.5 3.5"/><path d="M2.5 12.5h9" stroke-width="1.6"/></svg></button>
     <div id="lang"></div>
@@ -546,6 +552,8 @@ function render(s, force) {
   if (document.activeElement !== $('port')) $('port').value = String(st.port);
   $('fwBtn').disabled = $('folderBtn').disabled = !s.canOpen;
   $('version').textContent = T('version', { v: s.version.replace(/\.0$/, '') });
+  $('diagBadge').hidden = !s.diag;
+  $('diagBadge').title = s.diag ? T('diagTitle') : '';
   $('legal').textContent = T('legal', { year: '2026', author: 'SuNGviN' });
 
   // messages from the program
@@ -566,10 +574,12 @@ function renderLog(all) {
     const e = logLines[i];
     const div = document.createElement('div');
     if (e.lv === 'warn') div.className = 'warn';
+    if (e.k && e.k.startsWith('ev_diag')) div.className = 'diag';
     const b = document.createElement('b'); b.textContent = e.t;
     div.appendChild(b);
     const known = e.k && (RS_I18N.T.en[e.k] !== undefined);
-    div.appendChild(document.createTextNode(known ? T(e.k, e.p) : e.text));
+    const p = e.k === 'ev_diag_dip' && e.p ? Object.assign({}, e.p, { why: T('diagWhy_' + e.p.why) }) : e.p;
+    div.appendChild(document.createTextNode(known ? T(e.k, p) : e.text));
     box.appendChild(div);
   }
   pendingLog = 0;

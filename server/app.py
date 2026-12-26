@@ -32,6 +32,8 @@ import win32
 
 FROZEN = getattr(sys, 'frozen', False)
 APP_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
+# diagnostic build (not released): a diag.flag file next to the program, or --diag
+DIAG = '--diag' in sys.argv or os.environ.get('RIFTSCREEN_DIAG') == '1' or (APP_DIR / 'diag.flag').exists()
 DEMO = '--demo' in sys.argv
 FORCE_BROWSER = '--browser' in sys.argv
 NO_WINDOW = '--no-window' in sys.argv       # tests: only the control server
@@ -182,6 +184,8 @@ class ServerRunner(threading.Thread):
             argv.append('--keep-display')
         if DEMO:
             argv.append('--demo')
+        if DIAG:
+            argv += ['--diag', str(app.data_dir / 'stats')]
         self.args = rs.parse_args(argv)
         self.pin = s['pin']
         self.provider = None
@@ -253,7 +257,7 @@ class App:
     def __init__(self, data_dir):
         import certs
         from riftscreen import VERSION
-        self.version = VERSION
+        self.version = VERSION + ('-diag' if DIAG else '')
         certs.DATA_DIR = data_dir
         self.data_dir = data_dir
         self.settings = Settings(data_dir / 'settings.json')
@@ -490,7 +494,7 @@ class App:
         with self.lock:
             dialogs = list(self.dialogs)
         return {
-            'version': self.version, 'demo': DEMO, 'frameless': self.frameless, 'grips': self.sizer is not None, 'instance': os.getpid(),
+            'version': self.version, 'demo': DEMO, 'diag': DIAG, 'frameless': self.frameless, 'grips': self.sizer is not None, 'instance': os.getpid(),
             'lang': s['lang'], 'phase': self.phase, 'closing': self.closing,
             'settings': {k: s[k] for k in ('video', 'allow_input', 'auto_display', 'autostart',
                                            'fps', 'port', 'monitor', 'pin', 'check_updates')},
@@ -684,7 +688,7 @@ class App:
         """Ask GitHub once which version is the latest. No answer, no notice: nothing else."""
         if not self.settings['check_updates']:
             return
-        mine = parse_version(self.version)
+        mine = parse_version(self.version.replace('-diag', ''))
         fake = fake_update_arg()
         try:
             if fake is not None:

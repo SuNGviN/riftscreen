@@ -8,11 +8,13 @@
 #   dist\SHA256SUMS.txt
 #
 #   powershell -ExecutionPolicy Bypass -File tools\build.ps1 [-Python path\to\python.exe] [-RequireInstaller]
+#   ... -Diag   diagnostic build: dist\RiftScreen-<ver>-diag.zip only (writes statistics to files; never released)
 param(
     [string]$Python = 'python',
     [switch]$SkipDeps,          # the Python packages are already installed
     [switch]$RequireInstaller,  # fail when Inno Setup is missing (CI)
-    [string]$AppUrl = ''        # shown in "Apps & features", e.g. https://github.com/you/RiftScreen
+    [string]$AppUrl = '',       # shown in "Apps & features", e.g. https://github.com/you/RiftScreen
+    [switch]$Diag               # diagnostic build (see above)
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -79,7 +81,7 @@ Run $Python @('-m', 'PyInstaller', '--noconfirm', '--clean', '--log-level', 'WAR
     '--add-data', 'server\web;web', '--add-data', 'assets\icon.ico;.',
     '--collect-all', 'av', '--collect-all', 'webview', '--collect-all', 'clr_loader', '--collect-all', 'pythonnet',
     '--hidden-import', 'clr', '--hidden-import', 'riftscreen', '--hidden-import', 'monitors',
-    '--hidden-import', 'injector', '--hidden-import', 'certs', '--hidden-import', 'dxgi', '--hidden-import', 'rates', 'server\app.py')
+    '--hidden-import', 'injector', '--hidden-import', 'certs', '--hidden-import', 'dxgi', '--hidden-import', 'rates', '--hidden-import', 'diag', 'server\app.py')
 
 Step 'Program folder'
 $app = 'dist\RiftScreen'
@@ -87,6 +89,16 @@ Copy-Item -Recurse -Force driver "$app\driver"
 Copy-Item -Recurse -Force licenses "$app\licenses"
 foreach ($f in 'firewall.bat', 'client.bat', 'README.md', 'README.ru.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md') {
     Copy-Item -Force $f $app
+}
+
+if ($Diag) {
+    Step 'Diagnostic zip'
+    Set-Content -Encoding ascii "$app\diag.flag" 'RiftScreen diagnostic build: statistics go to data\stats. Delete this file to turn it off.'
+    $zip = "dist\RiftScreen-$Version-diag.zip"
+    if (Test-Path $zip) { Remove-Item -Force $zip }
+    Compress-Archive -Path $app -DestinationPath $zip
+    Write-Host "`nDone: $zip" -ForegroundColor Green
+    return
 }
 
 Step 'Portable zip'

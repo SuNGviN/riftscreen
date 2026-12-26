@@ -380,6 +380,7 @@ function onJson(m) {
       state.inputAllowed = !!m.input;
       state.host = m.host;
       state.serverVideo = m.video;
+      state.diag = !!m.diag;
       if (m.lang && m.lang !== state.lang) applyLang(m.lang);
       updateVideoUI();
       fillMonitors(m.monitors, m.monitor);
@@ -507,6 +508,12 @@ setInterval(() => {
     video: state.videoCapable ? videoStatsLine(dt) : '',
   };
   drawStats();
+  if (state.diag && state.authed) {        // diagnostic build: the PC writes these into its statistics file
+    const d = vid.decoder;
+    send({ t: 'cstats', fps: Number(state.lastStats.fps), mbps: Number(state.lastStats.mbps),
+           decode: Number(state.lastStats.decode), vin: Math.round(vid.n.chunks / dt), vshown: Math.round(vid.n.outputs / dt),
+           skipped: vid.n.skipped, errors: vid.errors, queue: d ? d.decodeQueueSize : 0, sw: vid.software });
+  }
   s.frames = s.bytes = s.tiles = s.decodeMs = s.vframes = 0;
   vid.n = { chunks: 0, keys: 0, skipped: 0, outputs: 0 };
   s.last = now;

@@ -1,3 +1,7 @@
+## RiftScreen 1.3.2
+
+- **Diagnostic build for testers.** A separate build (*Actions → Diagnostic build*, never published as a release) writes the statistics of every second — capture, encoding, network and what the device actually shows — to a CSV file, and a summary with frame-rate dips and the stage that held them back. The regular build is unchanged.
+
 ## RiftScreen 1.3.1
 
 - **Demo mode: noise speed slider.** The test picture had a corner of noise that changed 30 times a second, so on a fast screen (90–144 Hz) the demo could not show more than about 60 new frames a second. Now a slider in the *Virtual display* panel (demo mode only) sets how often it changes: still, 15, 30, 60, 90, 120, 144 times a second or **every frame** — then every captured frame is new, and the statistics show the highest frame rate this PC and device reach.
